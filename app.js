@@ -303,6 +303,18 @@ function recordPending(now) {
   if (t) { board.addStudy(t.id, sec); save(); }
   return sec;
 }
+/* 아직 기록하지 않은 집중 시간을 기록(세션 로그)에 쌓는다. 같은 집중은 한 줄로 합쳐지고, 연결된 할 일의 누적 시간에도 더해진다 
+  function recordPending(now) {
+    var sec = timer.commit(now);
+    if (sec < 1) return 0;
+    var t = timer.taskId ? board.get(timer.taskId) : null;
+    sessions = E.Sessions.add(sessions, now, String(timer.sessionId || now), t ? t.title : NO_TASK, sec);
+    saveJSON(KEY + "-sessions", sessions);
+    if (t) { board.addStudy(t.id, sec); save(); }
+    return sec;
+  }
+*/
+  
   function refreshLogs() {
     if (!$("viewRecent").hidden) renderRecent();
     if (!$("viewPast").hidden) renderPast();
