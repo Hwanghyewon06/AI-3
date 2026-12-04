@@ -498,7 +498,10 @@ function initSoundUI() {
 
   function draw() {
     btn.className = "snd-btn" + (soundOn ? " on" : "");
-    btn.textContent = soundOn ? " 🔔 " : " 🔕 ";
+    /*btn.textContent = soundOn ? " 🔔 " : " 🔕 ";*/
+    btn.innerHTML = soundOn
+  ? '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>'
+  : '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 5 6"/><path d="m21 9-5 6"/></svg>';
     btn.setAttribute("aria-label", "소리 설정 (현재 " + (soundOn ? "켜짐" : "꺼짐") + ")");
     tg.textContent = soundOn ? "켜짐" : "꺼짐";
     tg.setAttribute("aria-pressed", soundOn ? "true" : "false");
