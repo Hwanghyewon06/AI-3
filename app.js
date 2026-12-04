@@ -418,12 +418,68 @@ function blip(c, out, type, f1, f2, at, dur, peak) {
   o.connect(g); g.connect(out);
   o.start(at); o.stop(at + dur + 0.05);
 }
-function sndRooster(c, out, t) {                   // 꼬-끼-오~
+  
+function sndRooster(c, out, t) {
+  // 닭 울음소리의 음색을 만드는 필터
+  var lp = c.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 1900;
+  lp.Q.value = 1.2;
+  lp.connect(out);
+
+  // 음절마다 음높이와 길이를 다르게 설정
+  var calls = [
+    { start: 0.00, duration: 0.16, from: 420, to: 650, volume: 0.35 },
+    { start: 0.19, duration: 0.17, from: 520, to: 850, volume: 0.42 },
+    { start: 0.40, duration: 0.24, from: 780, to: 1100, volume: 0.50 },
+    { start: 0.70, duration: 0.62, from: 1050, to: 330, volume: 0.55 }
+  ];
+
+  calls.forEach(function (v) {
+    var osc = c.createOscillator();
+    var gain = c.createGain();
+
+    osc.type = "sawtooth";
+
+    // 음높이가 올라갔다가 내려가는 움직임
+    osc.frequency.setValueAtTime(v.from, t + v.start);
+    osc.frequency.exponentialRampToValueAtTime(
+      v.to,
+      t + v.start + v.duration
+    );
+
+    // 음색에 미세한 떨림 추가
+    osc.detune.setValueAtTime(0, t + v.start);
+    osc.detune.linearRampToValueAtTime(
+      18,
+      t + v.start + v.duration * 0.5
+    );
+
+    // 시작은 빠르게 커지고 끝은 서서히 작아지도록 설정
+    gain.gain.setValueAtTime(0.001, t + v.start);
+    gain.gain.linearRampToValueAtTime(
+      v.volume,
+      t + v.start + 0.035
+    );
+    gain.gain.exponentialRampToValueAtTime(
+      0.001,
+      t + v.start + v.duration
+    );
+
+    osc.connect(gain);
+    gain.connect(lp);
+
+    osc.start(t + v.start);
+    osc.stop(t + v.start + v.duration + 0.02);
+  });
+}
+
+/*function sndRooster(c, out, t) {                   // 꼬-끼-오~
   var lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2400; lp.connect(out);
   blip(c, lp, "sawtooth", 500, 700, t, 0.18, 0.5);
   blip(c, lp, "sawtooth", 800, 1000, t + 0.24, 0.22, 0.5);
   blip(c, lp, "sawtooth", 1000, 600, t + 0.5, 0.6, 0.5);
-}
+}*/
 function sndSchool(c, out, t) {                    // 딩-동-댕-동
   [784, 659, 880, 784].forEach(function (f, i) {
     blip(c, out, "sine", f, 0, t + i * 0.55, 1.0, 0.5);
