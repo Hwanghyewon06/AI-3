@@ -498,7 +498,7 @@ function initSoundUI() {
 
   function draw() {
     btn.className = "snd-btn" + (soundOn ? " on" : "");
-    btn.textContent = soundOn ? "🔔" : "🔕";
+    btn.textContent = soundOn ? " 🔔 " : " 🔕 ";
     btn.setAttribute("aria-label", "소리 설정 (현재 " + (soundOn ? "켜짐" : "꺼짐") + ")");
     tg.textContent = soundOn ? "켜짐" : "꺼짐";
     tg.setAttribute("aria-pressed", soundOn ? "true" : "false");
