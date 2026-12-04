@@ -418,73 +418,55 @@ function blip(c, out, type, f1, f2, at, dur, peak) {
   o.connect(g); g.connect(out);
   o.start(at); o.stop(at + dur + 0.05);
 }
-  
 
 function sndRooster(c, out, t) {
-  // 닭 울음소리의 음색을 만드는 필터
-  var filter = c.createBiquadFilter();
-  filter.type = "bandpass";
-  filter.frequency.value = 1050;
-  filter.Q.value = 0.65;
-  filter.connect(out);
 
-  // 닭의 울음소리: 짧은 세 음절과 긴 마지막 음절
-  var calls = [
-    { start: 0.00, duration: 0.20, from: 380, to: 620, volume: 0.42 },
-    { start: 0.25, duration: 0.22, from: 500, to: 800, volume: 0.48 },
-    { start: 0.53, duration: 0.28, from: 680, to: 1080, volume: 0.55 },
-    { start: 0.90, duration: 0.90, from: 1080, to: 280, volume: 0.65 }
-  ];
-
-  calls.forEach(function (v) {
-    var osc1 = c.createOscillator();
-    var osc2 = c.createOscillator();
+  // 주파수와 지속 시간에 따라 한 음절을 재생하는 함수
+  function playTone(freqHz, durationMs, volume, startTime) {
+    var osc = c.createOscillator();
     var gain = c.createGain();
 
-    var vibrato = c.createOscillator();
-    var vibratoGain = c.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freqHz;
 
-    // 기본 음과 배음을 겹쳐 목소리 같은 음색 구성
-    osc1.type = "sawtooth";
-    osc2.type = "triangle";
+    var duration = durationMs / 1000;
+    var start = t + startTime;
 
-    osc1.frequency.setValueAtTime(v.from, t + v.start);
-    osc1.frequency.exponentialRampToValueAtTime(
-      v.to, t + v.start + v.duration
-    );
-
-    osc2.frequency.setValueAtTime(v.from * 2, t + v.start);
-    osc2.frequency.exponentialRampToValueAtTime(
-      v.to * 2, t + v.start + v.duration
-    );
-
-    // 음높이에 미세한 떨림 추가
-    vibrato.frequency.value = 7;
-    vibratoGain.gain.value = 12;
-    vibrato.connect(vibratoGain);
-    vibratoGain.connect(osc1.detune);
-
-    // 소리의 시작과 끝을 자연스럽게 조절
-    gain.gain.setValueAtTime(0.001, t + v.start);
+    // 처음에는 빠르게 소리가 커지도록 설정
+    gain.gain.setValueAtTime(0.001, start);
     gain.gain.linearRampToValueAtTime(
-      v.volume, t + v.start + 0.04
-    );
-    gain.gain.exponentialRampToValueAtTime(
-      0.001, t + v.start + v.duration
+      volume,
+      start + 0.015
     );
 
-    osc1.connect(gain);
-    osc2.connect(gain);
-    gain.connect(filter);
+    // 마지막 20% 구간에서 소리가 자연스럽게 줄어들도록 설정
+    gain.gain.setValueAtTime(
+      volume,
+      start + duration * 0.8
+    );
+    gain.gain.linearRampToValueAtTime(
+      0.001,
+      start + duration
+    );
 
-    osc1.start(t + v.start);
-    osc2.start(t + v.start);
-    vibrato.start(t + v.start);
+    osc.connect(gain);
+    gain.connect(out);
 
-    osc1.stop(t + v.start + v.duration + 0.02);
-    osc2.stop(t + v.start + v.duration + 0.02);
-    vibrato.stop(t + v.start + v.duration + 0.02);
-  });
+    osc.start(start);
+    osc.stop(start + duration + 0.01);
+  }
+
+  // 1. "꼬" - 중간 음
+  playTone(523.25, 130, 0.8, 0.00);
+
+  // 2. "끼" - 약간 낮은 음
+  playTone(440.00, 130, 0.8, 0.19);
+
+  // 3. "오" - 높은 음으로 도약
+  playTone(659.25, 150, 0.9, 0.38);
+
+  // 4. "오~" - 가장 높은 음으로 길게 유지
+  playTone(783.99, 950, 1.0, 0.58);
 }
 
 
