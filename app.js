@@ -419,49 +419,50 @@ function blip(c, out, type, f1, f2, at, dur, peak) {
   o.start(at); o.stop(at + dur + 0.05);
 }
 
-
 function sndRooster(c, out, t) {
 
-  function playSyllable(start, duration, startFreq, endFreq, volume) {
-    var osc = c.createOscillator();
+  function cuckoo(start, duration, volume) {
+    var osc1 = c.createOscillator();
+    var osc2 = c.createOscillator();
     var gain = c.createGain();
     var filter = c.createBiquadFilter();
 
-    osc.type = "sawtooth";
-    filter.type = "lowpass";
-    filter.frequency.value = 1600;
+    // 뻐꾸기 소리의 기본음
+    osc1.type = "sine";
+    osc2.type = "triangle";
 
-    var end = start + duration;
+    filter.type = "bandpass";
+    filter.frequency.value = 750;
+    filter.Q.value = 1.2;
 
-    // 시작 음높이에서 끝 음높이까지 변화
-    osc.frequency.setValueAtTime(startFreq, start);
-    osc.frequency.exponentialRampToValueAtTime(endFreq, end);
+    // 첫 음에서 두 번째 음으로 올라가는 주파수 변화
+    osc1.frequency.setValueAtTime(520, start);
+    osc1.frequency.exponentialRampToValueAtTime(680, start + duration * 0.45);
+    osc1.frequency.exponentialRampToValueAtTime(480, start + duration);
 
-    // 음량 변화
+    osc2.frequency.setValueAtTime(1040, start);
+    osc2.frequency.exponentialRampToValueAtTime(1360, start + duration * 0.45);
+    osc2.frequency.exponentialRampToValueAtTime(960, start + duration);
+
     gain.gain.setValueAtTime(0.001, start);
     gain.gain.linearRampToValueAtTime(volume, start + 0.04);
-    gain.gain.setValueAtTime(volume, end - 0.08);
-    gain.gain.exponentialRampToValueAtTime(0.001, end);
+    gain.gain.setValueAtTime(volume, start + duration * 0.65);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
 
-    osc.connect(filter);
+    osc1.connect(filter);
+    osc2.connect(filter);
     filter.connect(gain);
     gain.connect(out);
 
-    osc.start(start);
-    osc.stop(end + 0.02);
+    osc1.start(start);
+    osc2.start(start);
+    osc1.stop(start + duration + 0.02);
+    osc2.stop(start + duration + 0.02);
   }
 
-  // 꼬: 낮은 음에서 위로 상승
-  playSyllable(t, 0.20, 380, 520, 0.45);
-
-  // 끼: 조금 더 높은 음으로 상승
-  playSyllable(t + 0.25, 0.20, 520, 850, 0.50);
-
-  // 오: 높은 음으로 도약
-  playSyllable(t + 0.52, 0.25, 850, 1150, 0.60);
-
-  // 오~: 높은 음에서 낮은 음으로 길게 하강
-  playSyllable(t + 0.85, 0.85, 1150, 320, 0.65);
+  // 뻐꾹, 뻐꾹
+  cuckoo(t, 0.38, 0.35);
+  cuckoo(t + 0.52, 0.55, 0.35);
 }
 
 
