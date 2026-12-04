@@ -419,55 +419,51 @@ function blip(c, out, type, f1, f2, at, dur, peak) {
   o.start(at); o.stop(at + dur + 0.05);
 }
 
+
 function sndRooster(c, out, t) {
 
-  // 주파수와 지속 시간에 따라 한 음절을 재생하는 함수
-  function playTone(freqHz, durationMs, volume, startTime) {
+  function playSyllable(start, duration, startFreq, endFreq, volume) {
     var osc = c.createOscillator();
     var gain = c.createGain();
+    var filter = c.createBiquadFilter();
 
-    osc.type = "sine";
-    osc.frequency.value = freqHz;
+    osc.type = "sawtooth";
+    filter.type = "lowpass";
+    filter.frequency.value = 1600;
 
-    var duration = durationMs / 1000;
-    var start = t + startTime;
+    var end = start + duration;
 
-    // 처음에는 빠르게 소리가 커지도록 설정
+    // 시작 음높이에서 끝 음높이까지 변화
+    osc.frequency.setValueAtTime(startFreq, start);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, end);
+
+    // 음량 변화
     gain.gain.setValueAtTime(0.001, start);
-    gain.gain.linearRampToValueAtTime(
-      volume,
-      start + 0.015
-    );
+    gain.gain.linearRampToValueAtTime(volume, start + 0.04);
+    gain.gain.setValueAtTime(volume, end - 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, end);
 
-    // 마지막 20% 구간에서 소리가 자연스럽게 줄어들도록 설정
-    gain.gain.setValueAtTime(
-      volume,
-      start + duration * 0.8
-    );
-    gain.gain.linearRampToValueAtTime(
-      0.001,
-      start + duration
-    );
-
-    osc.connect(gain);
+    osc.connect(filter);
+    filter.connect(gain);
     gain.connect(out);
 
     osc.start(start);
-    osc.stop(start + duration + 0.01);
+    osc.stop(end + 0.02);
   }
 
-  // 1. "꼬" - 중간 음
-  playTone(523.25, 130, 0.8, 0.00);
+  // 꼬: 낮은 음에서 위로 상승
+  playSyllable(t, 0.20, 380, 520, 0.45);
 
-  // 2. "끼" - 약간 낮은 음
-  playTone(440.00, 130, 0.8, 0.19);
+  // 끼: 조금 더 높은 음으로 상승
+  playSyllable(t + 0.25, 0.20, 520, 850, 0.50);
 
-  // 3. "오" - 높은 음으로 도약
-  playTone(659.25, 150, 0.9, 0.38);
+  // 오: 높은 음으로 도약
+  playSyllable(t + 0.52, 0.25, 850, 1150, 0.60);
 
-  // 4. "오~" - 가장 높은 음으로 길게 유지
-  playTone(783.99, 950, 1.0, 0.58);
+  // 오~: 높은 음에서 낮은 음으로 길게 하강
+  playSyllable(t + 0.85, 0.85, 1150, 320, 0.65);
 }
+
 
 
 /*function sndRooster(c, out, t) {                   // 꼬-끼-오~
