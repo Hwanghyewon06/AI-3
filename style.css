@@ -1,0 +1,221 @@
+/* 퓨어 블랙 + 차분한 세이지 민트 — 야간 집중·몰입형. 빛 번짐·그라데이션 없이 얇은 1px 라인만 사용 */
+:root{
+  color-scheme:dark;
+  --bg:#000000; --card:#111317; --card2:#171a1f; --line:#23262c;
+  --text:#F3F4F6; --muted:#9aa0aa; --dim:#5b6068;
+  --accent:#88C0B8; --accent-line:rgba(136,192,184,.45); --accent-soft:rgba(136,192,184,.12); --accent-mid:rgba(136,192,184,.55);
+  --ok:#9bd3a8; --warn:#d9b774; --bad:#e0908f;
+  --sun:#d9867d; --sat:#7c9ae0;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%; background:var(--bg)}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font:17px/1.5 system-ui,-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  word-break:keep-all; overflow-wrap:break-word;   /* 한국어를 단어 중간에서 끊지 않음 */
+}
+.wrap{max-width:560px; margin:0 auto; padding:0 16px 190px}   /* 아래 고정 입력줄에 가리지 않게 여유 */
+h2{font-size:1.15rem; margin:24px 0 8px; color:var(--text); font-weight:700}
+h2.first{margin-top:14px}
+h3{margin:0; font-size:.92rem; font-weight:600; color:var(--muted)}
+.sr-only{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+.noscript{background:#2a1a1c; color:var(--bad); padding:12px; margin:0; text-align:center}
+[hidden]{display:none !important}
+.note{margin:8px 2px 0; font-size:.88rem; color:var(--muted)}
+.note.center{text-align:center; min-height:1.3em}
+
+/* 최상단 탭(알약 세그먼트) */
+/* 공통 버튼·입력 */
+button{
+  font:inherit; font-weight:600; min-height:52px; padding:0 18px; border:1px solid var(--line); border-radius:12px;
+  background:var(--card); color:var(--text); cursor:pointer; touch-action:manipulation;
+}
+button:active{filter:brightness(1.3)}
+button:disabled{opacity:.35; cursor:not-allowed}
+button:focus-visible,select:focus-visible,.check input:focus-visible+.box,.wheel-col:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button.primary{background:var(--accent-soft); border:1px solid var(--accent-mid); color:#c4e4de; font-weight:700}
+input[type=text],input[type=number],select{
+  font:inherit; font-size:1rem; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:12px; padding:0 14px; min-height:52px;
+}
+input::placeholder{color:#6b7078}
+input[type=text]:focus,input[type=number]:focus,select:focus{border-color:var(--accent-mid); outline:none}
+
+/* 타이머 영역 */
+.timer-area{padding:20px 0 6px; text-align:center; transition:transform 1.6s ease}
+.cur-title{margin:0 0 14px; min-height:1.6em; font-size:1.15rem; font-weight:700; color:var(--text); overflow-wrap:anywhere}
+.cur-title.empty{color:var(--muted); font-weight:500; font-size:1rem}
+.ring-wrap{position:relative; width:min(60vw,28vh,224px); aspect-ratio:1; margin:0 auto; border-radius:50%; box-shadow:0 0 34px rgba(136,192,184,.09)}
+.ring{width:100%; height:100%; display:block}
+.ring circle{fill:none}
+.ring-bg{stroke:#1b1e23; stroke-width:2}
+.ring-fg{stroke:var(--accent); stroke-opacity:.7; stroke-width:3; stroke-linecap:round; filter:drop-shadow(0 0 4px rgba(136,192,184,.5)); stroke-dasharray:565.49; stroke-dashoffset:0; transition:stroke-dashoffset 1s linear}
+.timer-setup{margin:16px 0 0; transition:opacity .4s ease}
+.timer-btns{display:flex; gap:10px; margin-top:12px; transition:opacity .4s ease}
+.timer-btns button{flex:1}
+#timerNote{transition:opacity .4s ease}
+
+/* 시간·분·초 휠 선택기(스크롤해서 고르는 방식) */
+.wheel-set{margin-top:12px}
+.wheel-labels{display:grid; grid-template-columns:1fr 1fr 1fr; padding:0 6px; color:var(--muted); font-size:.9rem}
+.wheel{position:relative; display:flex; align-items:stretch; justify-content:center; height:168px; margin-top:2px}
+.wheel-band{position:absolute; left:6px; right:6px; top:56px; height:56px; border-top:1px solid var(--accent-line); border-bottom:1px solid var(--accent-line); border-radius:6px; pointer-events:none}
+.wheel-col{
+  flex:1; height:168px; overflow-y:auto; scroll-snap-type:y mandatory; scrollbar-width:none; -ms-overflow-style:none; padding:56px 0; overscroll-behavior:contain;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 34%,#000 66%,transparent 100%); mask-image:linear-gradient(to bottom,transparent 0,#000 34%,#000 66%,transparent 100%);
+}
+.wheel-col::-webkit-scrollbar{display:none}
+.wi{height:56px; display:flex; align-items:center; justify-content:center; scroll-snap-align:center; font-variant-numeric:tabular-nums; font-size:1.7rem; font-weight:600; color:var(--dim)}
+.wi.sel{color:var(--text); font-size:2.1rem}
+.wheel-colon{display:flex; align-items:center; font-size:1.8rem; font-weight:600; color:var(--muted); padding-bottom:4px}
+.quick-row{display:flex; gap:8px; justify-content:center; margin-top:8px}
+.quick-row button{min-height:44px; padding:0 18px}
+
+/* 할 일 목록 */
+.list-area{transition:opacity .4s ease}
+.list-head{display:flex; align-items:center; justify-content:space-between; gap:8px}
+.list-head h2{margin:22px 0 8px}
+.linkbtn{min-height:40px; padding:0 10px; border:0; background:transparent; color:var(--muted); font-size:.9rem; font-weight:500; text-decoration:underline}
+.notice{margin:0 2px 8px; color:var(--muted); font-size:.92rem}
+.task{display:flex; align-items:center; gap:6px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:6px 6px 6px 8px; margin:8px 0}
+.task.linked{border-color:var(--accent-mid)}
+.task.done .title{text-decoration:line-through; color:#707680}
+.check{position:relative; flex:none; width:44px; height:44px; display:flex; align-items:center; justify-content:center; cursor:pointer}
+.check input{position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer}
+.box{width:28px; height:28px; border:1px solid #5b6068; border-radius:8px; background:var(--bg); display:flex; align-items:center; justify-content:center; font-size:1.05rem; color:#04110f}
+.check input:checked+.box{background:var(--accent); border-color:var(--accent)}
+.check input:checked+.box::after{content:"✓"; font-weight:800}
+.task-main{flex:1; min-width:0; min-height:56px; padding:6px 8px; border:0; background:transparent; text-align:left; display:block; border-radius:10px}
+.task-main .title{display:block; font-size:1.08rem; font-weight:600; color:var(--text); overflow-wrap:anywhere}
+.task-main .time{display:block; margin-top:2px; font-size:.88rem; font-weight:500; color:var(--muted); font-variant-numeric:tabular-nums}
+.task.linked .time{color:var(--accent)}
+.task .x{flex:none; min-width:44px; min-height:44px; padding:0; border:0; background:transparent; color:#6b7078; font-size:1rem}
+.empty{text-align:center; color:var(--muted); padding:22px 8px}
+footer{margin-top:24px; color:#737a85; font-size:.88rem; text-align:center}
+
+/* 아래에 고정된 할 일 추가 입력줄 */
+.addbar{
+  position:fixed; left:0; right:0; bottom:0; z-index:22; max-width:560px; margin:0 auto; background:var(--bg); border-top:1px solid var(--line);
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom)); transition:opacity .4s ease;
+}
+.add-row{display:flex; gap:8px}
+.add-row input{flex:1; min-width:0}
+.add-row .primary{flex:none; min-width:84px}
+
+/* 안내 메시지: 입력줄 바로 위에 떠 있는 토스트 */
+.msg{
+  position:fixed; left:12px; right:12px; bottom:calc(158px + env(safe-area-inset-bottom)); z-index:30;
+  max-width:536px; margin:0 auto; padding:12px 16px; border-radius:12px;
+  background:#15181c; border:1px solid var(--line); font-size:.97rem;
+}
+body.tab-rec .msg{bottom:calc(14px + env(safe-area-inset-bottom))}
+.msg:empty{display:none}
+.msg.ok{border-color:var(--accent-line)} .msg.warn{border-color:var(--warn)} .msg.bad{border-color:var(--bad)}
+.msg button{min-height:36px; margin-left:8px; padding:0 14px; font-size:.9rem}
+
+/* 자동 집중 모드: 조작이 없으면 탭·목록·입력줄·버튼이 서서히 사라지고 할 일 제목과 타이머만 남음(탁상시계) */
+body.focus .tabs,body.focus .list-area,body.focus .addbar,body.focus .timer-setup,body.focus .timer-btns,body.focus #timerNote,body.focus .msg{
+  opacity:0; pointer-events:none; transition:opacity 2.2s ease;
+}
+body.focus .timer-area{transform:translateY(12vh)}
+#topH,#waitH{scroll-margin-top:66px}
+
+@media (prefers-reduced-motion:reduce){
+  .ring-fg,.timer-area,.tabs,.list-area,.addbar,.timer-setup,.timer-btns,#timerNote{transition:none !important}
+  body.focus .timer-area{transform:none}
+}
+
+/* 타이머 링: 이중 링 + 눈금 + 은은한 빛 번짐 */
+.ring-inner{stroke:#1b1e23; stroke-width:1}
+.tick{stroke:#2a2e35; stroke-width:1}
+.tick.major{stroke:#4a5058; stroke-width:1.5}
+.clock{
+  position:absolute; inset:15%; display:flex; align-items:center; justify-content:center; min-height:0; padding:0; border:0; border-radius:50%;
+  background:transparent; color:var(--text); cursor:pointer; text-align:center;
+  font-family:"Consolas","SFMono-Regular","Menlo","Roboto Mono",monospace; font-variant-numeric:tabular-nums; font-feature-settings:"tnum";
+  font-weight:600; font-size:clamp(1.8rem,10.5vw,2.6rem); letter-spacing:0;
+}
+.clock:disabled{opacity:1; cursor:default}
+.clock:not(:disabled):active{background:var(--accent-soft)}
+.clock.long{font-size:clamp(1.35rem,7.6vw,2rem)}
+
+/* 슬림한 알약 세그먼트 */
+.timer-setup{margin:14px 0 0; text-align:center}
+.timer-btns button{min-height:48px}
+
+/* 시간 설정 팝업(가운데 시간을 눌렀을 때만) */
+.sheet{position:fixed; inset:0; z-index:60; display:flex; align-items:flex-end; justify-content:center}
+.sheet-backdrop{position:absolute; inset:0; background:rgba(0,0,0,.74)}
+.sheet-card{position:relative; width:100%; max-width:560px; background:#0d0f12; border:1px solid var(--line); border-radius:20px 20px 0 0; padding:18px 16px calc(16px + env(safe-area-inset-bottom))}
+.sheet-card h2{margin:0 0 4px; font-size:1.05rem; text-align:center}
+.sheet-card .primary{width:100%; margin-top:10px}
+
+
+.tabs{position:sticky; top:0; z-index:25; max-width:560px; margin:0 auto; padding:10px 14px 8px; background:var(--bg); transition:opacity .4s ease}
+.seg3{display:flex; padding:3px; border:1px solid var(--line); border-radius:999px; background:var(--card)}
+.seg3 button{flex:1; min-height:40px; padding:0 8px; border:0; border-radius:999px; background:transparent; color:var(--muted); font-size:.92rem; font-weight:600}
+.seg3 button.on{background:var(--accent-soft); color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent-line)}
+
+/* 이월 안내: 카드 안에 아주 조용하게 */
+.task-main .sub{display:block; margin-top:2px; font-size:.88rem; color:var(--muted); font-variant-numeric:tabular-nums}
+.task.linked .sub .t{color:var(--accent)}
+.sub .carry{margin-left:6px; padding:1px 8px; border-radius:999px; border:1px solid var(--line); font-size:.76rem; color:#8d949f}
+.sub .carry.hot{border-color:var(--accent-line); color:var(--accent)}
+
+/* 집중 기록 로그: 날짜 · 목표 · 몰입 시간 */
+.log{padding-top:4px}
+.log-month{margin:22px 4px 2px; font-size:1.05rem; font-weight:700}
+.log-day{margin:16px 4px 6px; font-size:.88rem; font-weight:600; color:var(--muted)}
+.log-row{display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:13px 14px; background:var(--card); border:1px solid var(--line); border-radius:12px; margin:6px 0}
+.lg-goal{min-width:0; overflow-wrap:anywhere; font-weight:600}
+.lg-goal.none{color:var(--muted); font-weight:500}
+.lg-dur{flex:none; color:var(--accent); font-variant-numeric:tabular-nums; font-weight:600}
+.log-row.ph .lg-goal,.log-row.ph .lg-dur{color:var(--dim)}
+.log-day.ph{color:var(--dim)}
+.more{display:block; margin:10px auto 0}
+.fine{margin:22px 2px 0; font-size:.72rem; color:#5f656e; text-align:center}
+
+/* 타이머가 끝나면: 소리 없이 3초 동안 링이 두 번 부드럽게 밝아졌다 가라앉음(투명도 30% → 90% → 30%) */
+@keyframes breathe{0%,100%{stroke-opacity:.3; filter:drop-shadow(0 0 2px rgba(136,192,184,.2))} 50%{stroke-opacity:.9; filter:drop-shadow(0 0 9px rgba(136,192,184,.8))}}
+@keyframes breatheGlow{0%,100%{box-shadow:0 0 34px rgba(136,192,184,.03)} 50%{box-shadow:0 0 46px rgba(136,192,184,.30)}}
+.ring-wrap.pulse .ring-fg{animation:breathe 1.5s ease-in-out 2}
+.ring-wrap.pulse{animation:breatheGlow 1.5s ease-in-out 2}
+.ring-wrap.ended .ring-fg{stroke-opacity:.3; filter:none}
+.ring-wrap.ended{box-shadow:none}
+@media (prefers-reduced-motion:reduce){.ring-wrap.pulse .ring-fg,.ring-wrap.pulse{animation:none}}
+
+/* 목표 시간 설정 버튼 · 팝업 휠 보조 */
+.setbtn{min-height:40px; padding:0 18px; border-radius:999px; border:1px solid var(--accent-line); background:var(--accent-soft); color:var(--accent); font-size:.95rem; font-weight:600}
+.setbtn:disabled{opacity:.4}
+.sheet-card:focus{outline:none}
+.wheel-labels{display:flex; padding:0}
+.wheel-labels span{flex:1; text-align:center}
+.wheel-labels i{flex:none; width:14px}
+.wheel-colon{flex:none; width:14px; justify-content:center}
+
+/* 하단 입력줄: 긴급도·중요도 선택(라벨은 칸 위에) + 입력창 힌트 */
+.score-row{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px}
+.sc{display:flex; flex-direction:column; gap:2px; min-width:0}
+.sc label{font-size:.78rem; color:var(--muted); padding-left:4px}
+.sc select{width:100%; min-height:44px; padding:0 8px}
+input::placeholder{font-size:.82rem}
+.add-row input{padding:0 12px; text-overflow:ellipsis}
+.add-row .primary{min-width:64px; padding:0 14px}
+@media (max-width:340px){input::placeholder{font-size:.74rem}}
+
+/* 안내 메시지 위치: 할 일 탭에서는 입력줄 위, 기록 탭에서는 아래쪽 */
+.msg{bottom:calc(172px + env(safe-area-inset-bottom))}
+body.tab-rec .msg{bottom:calc(14px + env(safe-area-inset-bottom))}
+body.tab-rec .wrap{padding-bottom:40px}
+
+/* 눌러서 다시 불러올 수 있는 기록 줄 */
+button.log-row{width:100%; min-height:0; text-align:left; font:inherit; color:inherit; cursor:pointer}
+button.log-row:active{border-color:var(--accent-mid)}
+.lg-right{display:flex; align-items:baseline; gap:12px; flex:none}
+.lg-re{color:var(--muted); font-size:1.05rem; line-height:1}
+
+/* '기록 :' 한 줄 메모와 비어 있는 TOP 3 자리 */
+.memo-row{display:flex; align-items:center; gap:10px; margin:0 0 6px}
+.memo-row label{flex:none; font-weight:700; color:var(--muted)}
+.memo-row input{flex:1; min-width:0; margin:0; min-height:46px; font-size:1rem}
+.slot{display:flex; align-items:center; justify-content:center; min-height:72px; margin:8px 0; border:1px dashed var(--line); border-radius:14px; color:var(--dim)}

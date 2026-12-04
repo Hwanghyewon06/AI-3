@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>엔진 테스트</title>
+<style>body{font:15px/1.5 system-ui,"Malgun Gothic",sans-serif;padding:16px}.ok{color:#1b5e20}.bad{color:#b3261e;font-weight:700}</style>
+</head>
+<body>
+<h1>엔진 테스트</h1>
+<p id="summary">실행 중…</p>
+<ul id="list"></ul>
+<script src="engine.js"></script>
+<script>
+(function () {
+  var E = window.Engine, results = [];
+  function test(name, fn) {
+    try { fn(); results.push([name, true, ""]); }
+    catch (e) { results.push([name, false, String(e && e.message || e)]); }
+  }
+  function eq(a, b, m) {
+    var x = JSON.stringify(a), y = JSON.stringify(b);
+    if (x !== y) throw new Error((m || "값이 달라요") + ": " + x + " ≠ " + y);
+  }
+  function truthy(v, m) { if (!v) throw new Error(m || "거짓"); }
+  function titles(ts) { return ts.map(function (t) { return t.title; }); }
+  function samples() { var b = new E.Board(); E.fillSamples(b); return b; }
+  function byTitle(b, t) { return b.tasks.filter(function (x) { return x.title === t; })[0]; }
+
+  test("예시 5개: TOP3 순서와 라벨", function () {
+    var b = new E.Board(); eq(E.fillSamples(b), 5);
+    var top = b.top3();
+    eq(titles(top), ["내일 마감 과제·보고서 끝내기", "병원·은행 예약 전화하기", "공과금·카드값 납부하기"]);
+    eq(top.map(E.labelOf), [E.LABEL_URGENT, E.LABEL_IMPORTANT, E.LABEL_MUST]);
+    eq(E.labelOf({ urgency: 3, importance: 3 }), null);    // 둘 다 3점 이하: 배지 없음
+    eq(E.labelOf({ urgency: 2, importance: 4 }), E.LABEL_IMPORTANT);
+    eq(E.labelOf({ urgency: 4, importance: 3 }), E.LABEL_MUST);
+    eq(titles(b.waiting()), ["장보고 저녁 준비하기", "빨래·방 정리하기"]);
+  });
+  test("예시를 두 번 눌러도 중복되지 않음", function () {
+    var b = samples(); eq(E.fillSamples(b), 0); eq(b.tasks.length, 5);
+  });
+  test("동점: 긴급도 → 먼저 입력한 순", function () {
+    var b = new E.Board(); b.add("A", 5, 3); b.add("B", 3, 5); b.add("C", 4, 4); b.add("D", 4, 4);
+    eq(titles(b.ranked()), ["A", "C", "D", "B"]);
+  });
+  test("동점 이유 문구: 긴급 5+중요 3 vs 긴급 3+중요 5, 핀은 항상 먼저", function () {
+    var b = new E.Board(); b.add("급한 일", 5, 3); b.add("중요한 일", 3, 5);
+    eq(titles(b.ranked()), ["급한 일", "중요한 일"]);
+    truthy(b.reason(byTitle(b, "급한 일")).indexOf("더 급한 일이 먼저") > 0, "동점 이유");
+    truthy(b.reason(byTitle(b, "중요한 일")).indexOf("더 급한 일이 먼저") < 0, "뒤 항목엔 없음");
+    b.setPin(byTitle(b, "중요한 일").id, true);
+    eq(titles(b.ranked()), ["중요한 일", "급한 일"]);
+  });
+  test("점수·긴급도 모두 같으면 등록 순 → 나중 항목을 핀으로 1순위로 올리기", function () {
+    var b = new E.Board(); b.add("회의 자료 준비", 4, 3); b.add("영수증·경비 처리", 4, 3);
+    eq(titles(b.ranked()), ["회의 자료 준비", "영수증·경비 처리"]);
+    var second = byTitle(b, "영수증·경비 처리");
+    truthy(b.setPin(second.id, true));
+    eq(titles(b.ranked()), ["영수증·경비 처리", "회의 자료 준비"]);
+    eq(b.reason(second).indexOf("내가 직접 고정") === 0, true);
+    b.setPin(second.id, false);                       // 핀 해제 → 다시 등록 순
+    eq(titles(b.ranked()), ["회의 자료 준비", "영수증·경비 처리"]);
+    b.setPin(second.id, true); b.toggleDone(second.id); // 핀 항목 완료 → 핀 해제, 자리 유지
+    eq(titles(b.top3())[0], "영수증·경비 처리");
+  });
+  test("핀 항목을 완료하면 핀 해제, TOP 3 자리는 유지", function () {
+    var b = samples(); var low = byTitle(b, "빨래·방 정리하기");
+    b.setPin(low.id, true); b.toggleDone(low.id);
+    eq(low.pinned, false); eq(low.done, true);
+    eq(b.top3()[0].title, "빨래·방 정리하기");
+    eq(b.progress().done, 1);
+    var b2 = E.Board.fromJSON(b.toJSON()); eq(b2.top3()[0].title, "빨래·방 정리하기");
+  });
+  test("핀: 낮은 점수도 1순위, 항상 1개만", function () {
+    var b = samples(); var low = byTitle(b, "빨래·방 정리하기");
+    truthy(b.setPin(low.id, true));
+    eq(b.top3()[0].title, "빨래·방 정리하기");
+    eq(b.top3().length, 3);
+    truthy(titles(b.top3()).indexOf("공과금·카드값 납부하기") < 0, "3번째가 밀려나야 함");
+    var other = b.tasks[0]; b.setPin(other.id, true);
+    eq(b.tasks.filter(function (t) { return t.pinned; }).length, 1);
+    eq(b.top3()[0].id, other.id);
+    b.setPin(other.id, false);
+    eq(b.top3()[0].title, "내일 마감 과제·보고서 끝내기");
+    eq(b.setPin(99999, true), false);
+  });
+  test("완료율 0→33→66→100, 완료해도 순위 유지", function () {
+    var b = samples(); eq(b.progress(), { done: 0, total: 3, pct: 0 });
+    var top = b.top3(), out = [];
+    top.forEach(function (t) {
+      b.toggleDone(t.id); out.push(b.progress().pct);
+      eq(titles(b.top3()), titles(top));
+    });
+    eq(out, [33, 66, 100]);
+    eq(b.toggleDone(top[0].id), false); eq(b.progress().pct, 66);
+  });
+  test("후보 3개 미만에서도 안전", function () {
+    var b = new E.Board();
+    eq(b.progress(), { done: 0, total: 0, pct: 0 }); eq(b.top3(), []);
+    truthy(b.notice().indexOf("추가") >= 0);
+    b.add("하나", 3, 3);
+    eq(b.progress().total, 1); truthy(b.notice().indexOf("더 넣으면") >= 0);
+    b.toggleDone(b.tasks[0].id); eq(b.progress(), { done: 1, total: 1, pct: 100 });
+  });
+  test("잘못된 입력은 안내문과 함께 거절", function () {
+    var bad = [["", 3, 3], ["   ", 3, 3], [null, 3, 3], [123, 3, 3], [undefined, 3, 3], [{}, 3, 3], ["ok", 0, 3], ["ok", 6, 3],
+      ["ok", 3, null], ["ok", "abc", 3], ["ok", true, 3], ["ok", 2.5, 3], ["ok", NaN, 3], ["ok", Infinity, 3],
+      ["가".repeat(61), 3, 3], ["\u0000\u0000", 3, 3], ["ok", [], 3], ["ok", {}, 3]];
+    bad.forEach(function (a) {
+      var b = new E.Board(), r = b.add(a[0], a[1], a[2]);
+      truthy(!r.ok && r.msg && b.tasks.length === 0, "거절되지 않음: " + JSON.stringify(a));
+    });
+  });
+  test("경계 입력은 허용", function () {
+    var b = new E.Board();
+    [["가".repeat(60), 1, 1], ["  공백   많은   이름 ", "5", "5"], ["😀 이모지", 3, 3], ["English Task", 2, 4], ["😀".repeat(60), 3, 3]]
+      .forEach(function (a) { truthy(b.add(a[0], a[1], a[2]).ok, JSON.stringify(a)); });
+    eq(b.tasks[1].title, "공백 많은 이름"); eq(b.tasks[1].urgency, 5);
+    truthy(!b.add("😀".repeat(61), 3, 3).ok);
+  });
+  test("중복(대소문자 무시)·개수 상한", function () {
+    var b = new E.Board(); truthy(b.add("Study", 3, 3).ok);
+    var r = b.add("  study ", 3, 3); truthy(!r.ok && r.msg.indexOf("이미") >= 0);
+    for (var n = 0; n < E.MAX_TASKS - 1; n++) truthy(b.add("t" + n, 3, 3).ok);
+    r = b.add("overflow", 3, 3); truthy(!r.ok && r.msg.indexOf("너무 많") >= 0);
+  });
+  test("삭제·완료 정리·모두 지우기", function () {
+    var b = samples(); b.toggleDone(b.tasks[0].id); b.toggleDone(b.tasks[1].id);
+    eq(b.clearFinished(), 2); eq(b.tasks.length, 3);
+    truthy(b.remove(b.tasks[0].id)); eq(b.remove(424242), false);
+    b.clearAll(); eq(b.tasks.length, 0);
+  });
+  test("저장 왕복(JSON 문자열 경유)과 id 유일", function () {
+    var b = samples(); b.setPin(b.tasks[3].id, true); b.toggleDone(b.tasks[0].id);
+    var c = E.Board.fromJSON(JSON.parse(JSON.stringify(b.toJSON())));
+    eq(titles(c.ranked()), titles(b.ranked()));
+    eq(c.tasks.map(function (t) { return t.done; }), b.tasks.map(function (t) { return t.done; }));
+    truthy(c.add("새 일", 3, 3).ok);
+    var ids = c.tasks.map(function (t) { return t.id; });
+    eq(new Set(ids).size, ids.length);
+  });
+  test("깨진 저장 데이터는 예외 없이 안전하게 처리", function () {
+    var cases = [null, undefined, 5, "x", [], {}, { tasks: "x" }, { tasks: [1, null, "a"] },
+      { tasks: [{ title: "", urgency: 3, importance: 3 }] },
+      { tasks: [{ title: "a", urgency: 9, importance: 3 }] },
+      { tasks: [{ title: "a", urgency: 3, importance: 3, id: "x" }, { title: "A", urgency: 3, importance: 3 }] },
+      { tasks: [{ title: "a", urgency: 3, importance: 3, pinned: true }, { title: "b", urgency: 3, importance: 3, pinned: true }] },
+      { tasks: [{ title: "a", urgency: 3, importance: 3, id: 1 }, { title: "b", urgency: 3, importance: 3, id: 1 }] }];
+    cases.forEach(function (c) {
+      var b = E.Board.fromJSON(c);
+      truthy(b instanceof E.Board);
+      truthy(b.tasks.filter(function (t) { return t.pinned; }).length <= 1, "핀 2개");
+      var ids = b.tasks.map(function (t) { return t.id; });
+      eq(new Set(ids).size, ids.length, "id 중복");
+      b.top3(); b.progress(); b.notice();
+    });
+  });
+  test("설명 문구", function () {
+    var b = samples();
+    truthy(b.reason(b.top3()[0]).indexOf("10점") >= 0);
+    b.setPin(b.tasks[3].id, true); truthy(b.reason(b.tasks[3]).indexOf("고정") >= 0);
+  });
+  test("카운트다운: 남은 시간, 일시정지 뒤 이어서, 목표 넘겨 쌓지 않음", function () {
+    var t = new E.Timer(); eq(t.setMinutes("50"), true); eq(t.targetMs, 50 * 60000);
+    var t0 = 1000000;
+    eq(t.shown(t0), 50 * 60000); eq(t.running(), false);
+    t.start(t0); eq(t.running(), true);
+    eq(t.shown(t0 + 10 * 60000), 40 * 60000);
+    t.pause(t0 + 10 * 60000); eq(t.running(), false);
+    eq(t.shown(t0 + 99 * 60000), 40 * 60000);                    // 멈춘 동안은 줄어들지 않음
+    t.start(t0 + 20 * 60000); eq(t.shown(t0 + 25 * 60000), 35 * 60000);   // 이어서
+    eq(t.finished(t0 + 25 * 60000), false);
+    eq(t.finished(t0 + 60 * 60000), true);
+    eq(t.shown(t0 + 999 * 60000), 0);                            // 음수로 내려가지 않음
+    eq(t.studiedSeconds(t0 + 999 * 60000), 50 * 60);             // 목표(50분)를 넘겨 쌓지 않음
+    t.reset(); eq(t.elapsed(t0), 0);
+  });
+  test("스톱워치: 공부한 시간이 계속 쌓임", function () {
+    var t = new E.Timer(); t.mode = "up";
+    t.start(0); eq(t.shown(90000), 90000);
+    t.pause(90000); t.start(200000); eq(t.shown(230000), 120000);
+    eq(t.studiedSeconds(230000), 120); eq(t.finished(99999999), false);
+  });
+  test("분 입력 검사(1~600 정수만)", function () {
+    eq(E.Timer.minutes("50"), 50); eq(E.Timer.minutes(" 7 "), 7); eq(E.Timer.minutes(600), 600);
+    [0, 601, -5, 1.5, "abc", "", null, undefined, NaN, "5.5", true, [], {}].forEach(function (v) { eq(E.Timer.minutes(v), null, String(v)); });
+    var t = new E.Timer(); eq(t.setMinutes("0"), false); eq(t.targetMs, 50 * 60000);
+  });
+  test("타이머 저장·복원: 돌아가던 중 닫아도 이어서 셈, 깨진 값은 초기값", function () {
+    var t = new E.Timer(); t.setMinutes(25); t.start(1000);
+    var c = E.Timer.fromJSON(JSON.parse(JSON.stringify(t.toJSON())), 61000);
+    eq(c.running(), true); eq(c.shown(61000), 25 * 60000 - 60000);
+    [null, undefined, 5, "x", [], {}, { mode: "zzz", targetMs: -1, baseMs: "a", startedAt: "b" },
+      { startedAt: 999999999999999 }, { startedAt: 1, baseMs: 1e12 }].forEach(function (d) {
+      var b = E.Timer.fromJSON(d, 1000); truthy(b instanceof E.Timer);
+      eq(b.running() && b.startedAt > 1000, false); truthy(b.targetMs >= 60000);
+    });
+  });
+  test("타이머 기록 넘기기: 일시정지·초기화마다 한 번씩만 넘기고 중복 없음", function () {
+    var t = new E.Timer(); t.setMinutes(50); t.taskId = 7; var t0 = 5000000;
+    t.start(t0);
+    eq(t.pendingSeconds(t0 + 600000), 600);
+    t.pause(t0 + 600000); eq(t.commit(t0 + 600000), 600);              // 10분 기록
+    eq(t.commit(t0 + 700000), 0);                                       // 같은 시간을 두 번 넘기지 않음
+    t.start(t0 + 900000); t.pause(t0 + 900000 + 120000);
+    eq(t.commit(t0 + 2000000), 120);                                    // 이어서 2분 더 → 2분만 추가
+    var j = E.Timer.fromJSON(JSON.parse(JSON.stringify(t.toJSON())), t0 + 3000000);
+    eq(j.taskId, 7); eq(j.commit(t0 + 3000000), 0);                     // 저장·복원 뒤에도 중복 없음
+    t.reset(); eq(t.committedMs, 0); eq(t.taskId, 7);                   // 초기화해도 연결된 할 일은 유지
+  });
+  test("카운트다운이 끝나면 목표 시간까지만 기록", function () {
+    var t = new E.Timer(); t.setMinutes(25); t.start(0);
+    eq(t.finished(30 * 60000), true); eq(t.commit(30 * 60000), 25 * 60);
+  });
+  test("할 일별 누적 공부 시간", function () {
+    var b = new E.Board(); b.add("과제", 3, 3); var id = b.tasks[0].id;
+    eq(b.tasks[0].studySec, 0);
+    truthy(b.addStudy(id, 600)); truthy(b.addStudy(id, 90.7)); eq(b.tasks[0].studySec, 690);
+    eq(b.addStudy(id, 0), false); eq(b.addStudy(id, -5), false); eq(b.addStudy(999, 60), false);
+    var c = E.Board.fromJSON(JSON.parse(JSON.stringify(b.toJSON()))); eq(c.tasks[0].studySec, 690);
+    var d = E.Board.fromJSON({ tasks: [{ title: "a", urgency: 3, importance: 3, studySec: "x" }, { title: "b", urgency: 3, importance: 3, studySec: -4 },
+      { title: "c", urgency: 3, importance: 3, studySec: 1e15 }] });
+    eq(d.tasks.map(function (t) { return t.studySec; }), [0, 0, 360000]);
+  });
+  test("목표 시간을 초 단위로 정하기(시·분·초 휠)", function () {
+    var t = new E.Timer();
+    truthy(t.setSeconds(1 * 3600 + 25 * 60 + 30)); eq(t.targetMs, 5130000);
+    truthy(t.setSeconds(1)); truthy(t.setSeconds(86399));
+    [0, -1, 86400, 1.5, NaN, "60", null, undefined, true].forEach(function (v) { eq(t.setSeconds(v), false, String(v)); });
+    eq(t.targetMs, 86399000);                                         // 잘못된 값은 이전 값을 바꾸지 않음
+    var j = E.Timer.fromJSON({ targetMs: 30000 }, 0); eq(j.targetMs, 30000);   // 30초도 복원
+    eq(E.Timer.fromJSON({ targetMs: 0 }, 0).targetMs, 50 * 60000); eq(E.Timer.fromJSON({ targetMs: 86400000 }, 0).targetMs, 50 * 60000);
+  });
+  test("이월: 1~2일째는 점수 그대로, 3일째부터 매일 +1점", function () {
+    var DAY = 86400000, now = Date.now();
+    var b = new E.Board(); b.add("오래 미룬 일", 3, 3); b.add("새 급한 일", 5, 5);
+    var old = byTitle(b, "오래 미룬 일"), fresh = byTitle(b, "새 급한 일");
+    function setAge(t, n) { var d = new Date(now); d.setDate(d.getDate() - n); t.createdDay = E.dayKey(d.getTime()); }
+    setAge(old, 0); eq(b.carryDays(old, now), 0); eq(b.effScore(old, now), 6);
+    setAge(old, 1); eq(b.carryDays(old, now), 1); eq(b.effScore(old, now), 6);       // 1일 이월: 점수 변화 없음
+    setAge(old, 2); eq(b.carryDays(old, now), 2); eq(b.effScore(old, now), 6);       // 2일 이월: 점수 변화 없음
+    setAge(old, 3); eq(b.effScore(old, now), 7);                                       // 3일째부터 +1
+    setAge(old, 4); eq(b.effScore(old, now), 8);
+    setAge(old, 5); eq(titles(b.ranked(now)), ["새 급한 일", "오래 미룬 일"]);          // 9점 < 10점
+    setAge(old, 7); eq(b.effScore(old, now), 11); eq(titles(b.ranked(now)), ["오래 미룬 일", "새 급한 일"]);   // 7일째: TOP 위로
+    old.done = true; eq(b.carryDays(old, now), 0);                                     // 끝낸 일은 이월 없음
+  });
+  test("이월 날짜 저장·복원, 깨진 날짜는 오늘로", function () {
+    var b = new E.Board(); b.add("a", 3, 3); b.tasks[0].createdDay = "2020-01-02";
+    var c = E.Board.fromJSON(JSON.parse(JSON.stringify(b.toJSON()))); eq(c.tasks[0].createdDay, "2020-01-02");
+    var d = E.Board.fromJSON({ tasks: [{ title: "x", urgency: 3, importance: 3, createdDay: "어제" }, { title: "y", urgency: 3, importance: 3 }] });
+    eq(d.tasks.map(function (t) { return t.createdDay; }), [E.dayKey(Date.now()), E.dayKey(Date.now())]);
+    eq(d.carryDays(d.tasks[0]), 0);
+  });
+  test("타이머 세션 번호: 시작하면 생기고 초기화하면 사라지며, 저장·복원", function () {
+    var t = new E.Timer(); eq(t.sessionId, null);
+    t.start(5000); eq(t.sessionId, 5000); t.pause(9000); t.start(20000); eq(t.sessionId, 5000);     // 이어서 해도 같은 집중
+    var j = E.Timer.fromJSON(JSON.parse(JSON.stringify(t.toJSON())), 30000); eq(j.sessionId, 5000);
+    t.reset(); eq(t.sessionId, null);
+    eq(E.Timer.fromJSON({ sessionId: 99999999 }, 1000).sessionId, null); eq(E.Timer.fromJSON({ sessionId: "x" }, 1000).sessionId, null);
+  });
+  test("집중 기록: 같은 집중은 한 줄로 합치고, 최신순, 최근 7일/지난 기록 분리", function () {
+    var now = new Date(2026, 11, 10, 15, 0, 0).getTime(), list = [];
+    list = E.Sessions.add(list, now - 3600000, "s1", "영어", 600);
+    list = E.Sessions.add(list, now, "s1", "영어", 900);                      // 같은 집중 → 시간만 더해짐
+    list = E.Sessions.add(list, now - 86400000, "s2", "수학", 1200);
+    list = E.Sessions.add(list, new Date(2026, 11, 3, 9, 0, 0).getTime(), "s3", "독서", 300);    // 12/3: 7일 구간(12/4~12/10) 밖
+    list = E.Sessions.add(list, new Date(2026, 11, 4, 9, 0, 0).getTime(), "s4", "운동", 60);     // 12/4: 7일 구간 안
+    eq(list.length, 4); eq(list[0], { id: "s1", day: "2026-12-10", end: now, goal: "영어", seconds: 1500 });
+    var sp = E.Sessions.split(list, now);
+    eq(sp.recent.map(function (x) { return x.goal; }), ["영어", "수학", "운동"]); eq(sp.past.map(function (x) { return x.goal; }), ["독서"]);
+    eq(E.Sessions.add(list, now, "s9", "", 60), list); eq(E.Sessions.add(list, now, "s9", "x", 0), list);
+  });
+  test("집중 기록: 깨진 값 무시, 옛 날짜별 기록을 세션으로 옮기기", function () {
+    var raw = [null, 5, "x", { id: "a", day: "2026-12-01", end: 5, goal: "ok", seconds: 30 }, { id: "a", day: "2026-12-01", end: 6, goal: "dup", seconds: 30 },
+      { id: "b", day: "bad", end: 5, goal: "x", seconds: 30 }, { id: "c", day: "2026-12-01", end: 5, goal: "", seconds: 30 },
+      { id: "d", day: "2026-12-01", end: 5, goal: "x", seconds: 0 }, { id: "e", day: "2026-12-01", end: 9, goal: "huge", seconds: 1e9 }];
+    var c = E.Sessions.clean(raw);
+    eq(c.map(function (x) { return x.id; }), ["e", "a"]); eq(c[0].seconds, 86400);
+    eq(E.Sessions.clean("x"), []); eq(E.Sessions.clean(null), []);
+    var m = E.Sessions.fromTaskTime({ "2026-11-02": { "영어": 600, "(할 일 선택 안 함)": 90, "": 5, "음수": -1 }, "bad": { "a": 5 }, "2026-11-03": [1] });
+    eq(m.map(function (x) { return x.goal + ":" + x.seconds; }).sort(), ["(할 일 선택 안 함):90", "영어:600"]);
+    eq(m[0].day, "2026-11-02");
+  });
+  test("복습 불러오기: 오늘 하루 맨 위로, 완료·이월은 새로 시작, 다음 날에는 원래 순서", function () {
+    var DAY = 86400000, now = Date.now(), b = new E.Board();
+    b.add("높은 점수", 5, 5); b.add("낮은 점수", 1, 1); b.add("중간", 3, 3);
+    var low = byTitle(b, "낮은 점수"); low.done = true; low.kept = true;
+    low.createdDay = E.dayKey(now - 9 * DAY);
+    eq(titles(b.ranked(now))[0], "낮은 점수");                                  // 완료돼 TOP 3 자리에 남아 있던 일
+    truthy(b.bringToTop(low.id, now)); eq(low.done, false); eq(low.kept, false); eq(b.carryDays(low, now), 0);
+    eq(titles(b.ranked(now))[0], "낮은 점수");                                  // 점수가 낮아도 맨 위
+    var mid = byTitle(b, "중간"); b.bringToTop(mid.id, now + 1000);
+    eq(titles(b.ranked(now + 2000)).slice(0, 2), ["중간", "낮은 점수"]);         // 나중에 불러온 것이 더 위
+    eq(titles(b.ranked(now + DAY + 1000))[0], "높은 점수");                     // 다음 날에는 점수 순서로 복귀
+    var c = E.Board.fromJSON(JSON.parse(JSON.stringify(b.toJSON())));
+    eq(titles(c.ranked(now + 2000)).slice(0, 2), ["중간", "낮은 점수"]);         // 저장·복원 뒤에도 유지
+    eq(b.bringToTop(99999, now), false);
+    var bad = E.Board.fromJSON({ tasks: [{ title: "x", urgency: 3, importance: 3, boostAt: "a", boostDay: "어제" }] });
+    eq(bad.tasks[0].boostAt, null); eq(bad.tasks[0].boostDay, null);
+  });
+  test("100개에서도 빠름", function () {
+    var b = new E.Board();
+    for (var n = 0; n < E.MAX_TASKS; n++) b.add("일 " + n, 1 + n % 5, 1 + (n * 3) % 5);
+    var t0 = Date.now();
+    for (var k = 0; k < 200; k++) { b.top3(); b.progress(); }
+    truthy(Date.now() - t0 < 1000, "느림");
+  });
+
+  var fail = results.filter(function (r) { return !r[1]; }).length;
+  var sum = document.getElementById("summary");
+  sum.textContent = "통과 " + (results.length - fail) + " / 실패 " + fail + " (전체 " + results.length + ")";
+  sum.className = fail ? "bad" : "ok";
+  document.title = (fail ? "FAIL " : "PASS ") + (results.length - fail) + "/" + results.length;
+  var ul = document.getElementById("list");
+  results.forEach(function (r) {
+    var li = document.createElement("li");
+    li.textContent = (r[1] ? "✔ " : "✘ ") + r[0] + (r[2] ? " — " + r[2] : "");
+    li.className = r[1] ? "ok" : "bad";
+    ul.appendChild(li);
+  });
+})();
+</script>
+</body>
+</html>

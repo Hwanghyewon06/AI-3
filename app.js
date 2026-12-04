@@ -1,0 +1,627 @@
+/* 화면 동작. 서버와 통신하지 않고, 데이터는 이 기기의 브라우저(localStorage)에만 저장한다. */
+(function () {
+  "use strict";
+  var E = window.Engine;
+  var KEY = "priority-picker-v1";
+  var RING = 2 * Math.PI * 90;                      // 원형 게이지 둘레(반지름 90)
+  var FOCUS_MS = 15000;                              // 이 시간 동안 조작이 없으면 자동 집중 모드
+  var NO_TASK = "할 일 선택 안 함";
+  var NO_TASK_OLD = "(할 일 선택 안 함)";                 // 예전 버전이 남긴 같은 뜻의 이름(괄호 포함)
+  var DOW = ["일", "월", "화", "수", "목", "금", "토"];
+
+  var board = new E.Board();
+  var timer = new E.Timer();
+  var sessions = [];                                 // 집중 기록: {id, day, end, goal, seconds}
+  var storageOk = true, lastRemoved = null, tickId = null, wakeLock = null, pulseTimer = null;
+  var lastActive = Date.now(), swallowUntil = 0, pastShown = 150;
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;     // textContent만 사용 → 입력 내용이 코드로 실행되지 않음
+    return n;
+  }
+  function loadJSON(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+  function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 저장이 안 돼도 앱은 동작 */ } }
+
+  /* ───────── 저장 / 불러오기 ───────── */
+  /* 예전 버전의 가짜 예시 할 일이 이 기기에 남아 있으면 한 번만 걷어낸다(사용자가 직접 쓴 할 일은 그대로) */
+  var LEGACY = ["수학 과제 제출하기", "팀 회의 자료 만들기", "영어 단어 30개 외우기", "친구에게 답장하기", "방 청소하기",
+    "내일 마감 과제·보고서 끝내기", "병원·은행 예약 전화하기", "공과금·카드값 납부하기", "장보고 저녁 준비하기", "빨래·방 정리하기"];
+  function dropLegacy(b) {
+    b.tasks = b.tasks.filter(function (t) { return LEGACY.indexOf(t.title) < 0; });
+    return b;
+  }
+  function load() {
+    var keys = [KEY, KEY + "-bak"], needClean = true;
+    try { needClean = !localStorage.getItem(KEY + "-clean"); } catch (e) { /* 무시 */ }
+    var result = null;
+    for (var i = 0; i < keys.length && !result; i++) {
+      try {
+        var s = localStorage.getItem(keys[i]);
+        if (s) {
+          result = E.Board.fromJSON(JSON.parse(s));
+          if (needClean) dropLegacy(result);
+        }
+      } catch (e) { /* 다음(백업)으로 */ }
+    }
+    // 처음 방문한 사람(저장된 데이터 없음)도 표시를 남겨야, 나중에 직접 쓴 할 일이 '옛 예시'로 오해받아 지워지지 않는다
+    if (needClean) { try { localStorage.setItem(KEY + "-clean", "1"); } catch (e) { /* 무시 */ } }
+    return result || new E.Board();
+  }
+  function save() {
+    try {
+      var cur = localStorage.getItem(KEY);
+      if (cur) localStorage.setItem(KEY + "-bak", cur);
+      localStorage.setItem(KEY, JSON.stringify(board.toJSON()));
+      storageOk = true;
+    } catch (e) {
+      if (storageOk) say("이 브라우저에서는 저장이 안 될 수 있어요. 페이지를 닫으면 목록이 사라질 수 있어요.", "warn");
+      storageOk = false;
+    }
+  }
+
+  /* ───────── 안내 메시지(아래에 떠 있는 토스트) ───────── */
+  var sayTimer = null;
+  function say(text, kind, undoFn) {
+    var m = $("msg");
+    clearTimeout(sayTimer);
+    m.className = "msg" + (kind ? " " + kind : "");
+    m.textContent = text || "";
+    if (text) sayTimer = setTimeout(function () { m.textContent = ""; }, undoFn ? 8000 : 4000);
+    if (undoFn) {
+      var b = el("button", "", "되돌리기");
+      b.type = "button";
+      b.addEventListener("click", undoFn);
+      m.appendChild(b);
+    }
+  }
+  function guarded(fn) {
+    return function (ev) {
+      try { return fn(ev); }
+      catch (e) { say("작은 문제가 생겼지만 괜찮아요. 한 번 더 눌러 주세요.", "warn"); }
+    };
+  }
+
+  /* ───────── 시간 표시 ───────── */
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function fmtClock(sec) {                          // 3725초 → 1:02:05, 305초 → 05:05
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return (h ? h + ":" + pad2(m) : pad2(m)) + ":" + pad2(s);
+  }
+  function fmtDur(sec) {                            // 사람이 읽는 길이: 45초 / 12분 / 1시간 20분
+    sec = Math.floor(sec);
+    if (sec < 60) return sec + "초";
+    var m = Math.floor(sec / 60);
+    if (m < 60) return m + "분";
+    return Math.floor(m / 60) + "시간" + (m % 60 ? " " + (m % 60) + "분" : "");
+  }
+  function fmtDur0(sec) { return sec > 0 ? fmtDur(sec) : "0분"; }
+  function fmtTarget(sec) {                          // 목표 시간 표시: 50분 / 1시간 25분 30초
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60, p = [];
+    if (h) p.push(h + "시간");
+    if (m) p.push(m + "분");
+    if (x) p.push(x + "초");
+    return p.join(" ") || "0초";
+  }
+
+  /* ───────── 할 일 목록 그리기 ───────── */
+  function card(t) {
+    var linked = timer.taskId === t.id, carry = board.carryDays(t);
+    var c = el("article", "task" + (t.done ? " done" : "") + (linked ? " linked" : ""));
+    var chk = el("label", "check");
+    var input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = t.done;
+    input.setAttribute("data-act", "toggle");
+    input.setAttribute("data-id", String(t.id));
+    input.setAttribute("aria-label", "완료 체크: " + t.title);
+    chk.appendChild(input);
+    chk.appendChild(el("span", "box"));
+    c.appendChild(chk);
+
+    var main = el("button", "task-main");              // 누르면 위쪽 타이머의 목표로 연결
+    main.type = "button";
+    main.setAttribute("data-act", "link");
+    main.setAttribute("data-id", String(t.id));
+    main.setAttribute("aria-pressed", linked ? "true" : "false");
+    main.setAttribute("aria-label", "공부 타이머에 연결" + (linked ? "됨" : "하기") + ": " + t.title + ", 누적 " + fmtDur0(t.studySec || 0) + (carry ? ", " + carry + "일 이월" : ""));
+    main.appendChild(el("span", "title", t.title));
+    var sub = el("span", "sub");
+    sub.appendChild(el("span", "t", "⏱ " + fmtDur0(t.studySec || 0)));
+    if (carry) sub.appendChild(el("span", "carry" + (carry > 2 ? " hot" : ""), carry + "일 이월"));   // 1·2일째는 조용히 알리기만, 3일째부터는 점수가 올라 위로 올라옴
+    main.appendChild(sub);
+    c.appendChild(main);
+
+    var x = el("button", "x", "✕");                    // 언제든 지울 수 있음(되돌리기 가능)
+    x.type = "button";
+    x.setAttribute("data-act", "del");
+    x.setAttribute("data-id", String(t.id));
+    x.setAttribute("aria-label", "삭제: " + t.title);
+    c.appendChild(x);
+    return c;
+  }
+  function render() {
+    var top = board.top3(), wait = board.waiting();
+    var topList = $("topList");
+    topList.textContent = "";
+    top.forEach(function (t) { topList.appendChild(card(t)); });
+    for (var s = top.length; s < E.TOP_N; s++) topList.appendChild(el("div", "slot", "—"));   // 비어 있는 자리도 3칸 틀로 보여 줌(점수가 높은 순서로 자동으로 채워짐)
+    var nd = board.tasks.filter(function (t) { return t.done; }).length;
+    $("btnFinished").hidden = !nd;
+    $("btnFinished").textContent = "완료한 일 정리 (" + nd + ")";
+
+    var waitList = $("waitList");
+    waitList.textContent = "";
+    wait.forEach(function (t) { waitList.appendChild(card(t)); });
+    $("waitSec").hidden = !wait.length;
+    $("waitCount").textContent = wait.length ? wait.length + "개" : "";
+    drawCur();
+  }
+  function drawCur() {
+    var t = timer.taskId ? board.get(timer.taskId) : null;
+    if (timer.taskId && !t) { timer.taskId = null; saveTimer(); }
+    var c = $("curTitle");
+    c.textContent = t ? t.title : (board.tasks.length ? "아래 할 일을 눌러 타이머에 연결하세요" : "아래에서 할 일을 추가해 보세요");
+    c.className = "cur-title" + (t ? "" : " empty");
+  }
+
+  /* ───────── 공부 타이머(소리·진동·알림 없이 조용히) ───────── */
+  function saveTimer() { saveJSON(KEY + "-timer", timer.toJSON()); }
+  function setWake(on) {                            // 탁상시계처럼 쓸 때 화면이 꺼지지 않게(지원하는 브라우저만)
+    try {
+      if (!("wakeLock" in navigator)) return;
+      if (on && !wakeLock) {
+        navigator.wakeLock.request("screen").then(function (l) {
+          wakeLock = l;
+          l.addEventListener("release", function () { wakeLock = null; });
+        }).catch(function () { /* 허용되지 않아도 타이머는 동작 */ });
+      } else if (!on && wakeLock) { wakeLock.release(); wakeLock = null; }
+    } catch (e) { /* 무시 */ }
+  }
+  function isEnded() { return !timer.running() && timer.baseMs > 0 && timer.finished(Date.now()); }
+  function showClock() {
+    var ms = timer.shown(Date.now()), ended = isEnded();
+    var txt = fmtClock(Math.ceil(ms / 1000)), c = $("clock");
+    c.textContent = txt;
+    c.className = "clock" + (txt.length > 5 ? " long" : "");
+    var frac = ended ? 1 : ms / timer.targetMs;                  // 끝난 상태에서는 링을 가득 채워 차분하게 가라앉은 모습으로
+    $("ringFg").style.strokeDashoffset = String(RING * (1 - Math.max(0, Math.min(1, frac))));
+    $("ringWrap").classList.toggle("ended", ended);
+    $("timeSetVal").textContent = fmtTarget(Math.round(timer.targetMs / 1000));
+  }
+
+  /* ───────── 시간·분·초 휠 선택기(위아래로 끝없이 이어지는 순환 휠) ───────── */
+  var WHEEL_H = 56, WHEELS = { wH: 24, wM: 60, wS: 60 }, wheelQuiet = false, wheelTimer = null;
+  function buildWheels() {                           // 같은 숫자열을 3번 이어 붙이고, 항상 가운데 묶음에서 고르게 함
+    Object.keys(WHEELS).forEach(function (id) {
+      var col = $(id), n = WHEELS[id];
+      col.textContent = "";
+      for (var i = 0; i < n * 3; i++) col.appendChild(el("div", "wi", pad2(i % n)));
+    });
+  }
+  function wheelIdx(id) { return Math.round($(id).scrollTop / WHEEL_H); }
+  function wheelVal(id) { return ((wheelIdx(id) % WHEELS[id]) + WHEELS[id]) % WHEELS[id]; }
+  function markWheel(id) {                           // 가운데 줄에 걸린 숫자만 밝게
+    var col = $(id), idx = wheelIdx(id), items = col.children, prev = col._sel;
+    if (prev !== undefined && items[prev]) items[prev].className = "wi";
+    if (items[idx]) items[idx].className = "wi sel";
+    col._sel = idx;
+    col.setAttribute("aria-valuenow", String(wheelVal(id)));
+  }
+  function setWheel(id, v) { $(id).scrollTop = (WHEELS[id] + v) * WHEEL_H; markWheel(id); }
+  function recenter(id) {                            // 가장자리 묶음까지 오면 가운데 묶음으로 몰래 옮겨 끝없이 돌게 함
+    var n = WHEELS[id], idx = wheelIdx(id);
+    if (idx < n) $(id).scrollTop += n * WHEEL_H;
+    else if (idx >= 2 * n) $(id).scrollTop -= n * WHEEL_H;
+    markWheel(id);
+  }
+  function wheelSeconds() { return wheelVal("wH") * 3600 + wheelVal("wM") * 60 + wheelVal("wS"); }
+  function syncWheels() {                            // 저장된 목표 시간에 맞춰 휠을 돌려 둠
+    var total = Math.round(timer.targetMs / 1000);
+    if (wheelSeconds() === total && $("wM").children.length && wheelIdx("wM") >= WHEELS.wM && wheelIdx("wM") < 2 * WHEELS.wM) return;
+    wheelQuiet = true;
+    setWheel("wH", Math.floor(total / 3600)); setWheel("wM", Math.floor(total % 3600 / 60)); setWheel("wS", total % 60);
+    setTimeout(function () { wheelQuiet = false; }, 250);
+  }
+  function commitWheels() {                          // 휠에서 고른 시간을 타이머 목표로
+    if (timer.running() || timer.baseMs > 0) return true;
+    if (!timer.setSeconds(wheelSeconds())) return false;
+    saveTimer(); showClock();
+    return true;
+  }
+  var onWheelScroll = function (ev) {
+    var id = ev.currentTarget.id;
+    markWheel(id);
+    if (wheelQuiet) return;
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(function () {            // 손을 떼고 잠시 멈추면 값을 확정
+      wheelQuiet = true; Object.keys(WHEELS).forEach(recenter);
+      setTimeout(function () { wheelQuiet = false; }, 80);
+      commitWheels();
+    }, 160);
+  };
+  var onWheelKey = function (ev) {                   // 키보드: ↑↓로 1씩, PageUp/Down으로 10씩(끝에서 처음으로 이어짐)
+    var step = ev.key === "ArrowUp" ? -1 : ev.key === "ArrowDown" ? 1 : ev.key === "PageUp" ? -10 : ev.key === "PageDown" ? 10 : 0;
+    if (!step) return;
+    ev.preventDefault();
+    var id = ev.currentTarget.id, n = WHEELS[id];
+    setWheel(id, (((wheelVal(id) + step) % n) + n) % n);
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(commitWheels, 160);
+  };
+  var onQuickSec = guarded(function (ev) {
+    var n = ev.target.closest ? ev.target.closest("[data-sec]") : null;
+    if (!n || n.disabled) return;
+    if (timer.running() || timer.baseMs > 0) return;
+    if (timer.setSeconds(parseInt(n.getAttribute("data-sec"), 10))) { saveTimer(); syncWheels(); showClock(); }
+  });
+
+  /* 시간 설정 팝업: 시간 설정 버튼(또는 가운데 시간)을 누르면 열리고, 휠로 고른 뒤 '확인' */
+  function openSheet() {
+    if (timer.running() || timer.baseMs > 0) return;
+    $("sheetErr").textContent = "";
+    $("timeSheet").hidden = false;
+    syncWheels();
+    try { $("sheetCard").focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
+  }
+  function closeSheet() {
+    if (!commitWheels()) { $("sheetErr").textContent = "1초 이상으로 정해 주세요."; return; }
+    $("timeSheet").hidden = true;
+    try { $("clock").focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
+  }
+  var onClockClick = guarded(function () { openSheet(); });
+  var onSheetKey = function (ev) { if (ev.key === "Escape" && !$("timeSheet").hidden) closeSheet(); };
+
+  function noteText(fresh) {
+    var now = Date.now();
+    if (fresh) return "";
+    if (isEnded()) return fmtTarget(Math.round(timer.targetMs / 1000)) + " 집중을 마쳤어요.";
+    return "목표 " + fmtTarget(Math.round(timer.targetMs / 1000)) + " 중 " + fmtDur(timer.studiedSeconds(now)) + " 집중했어요.";
+  }
+  function drawTimer() {
+    var running = timer.running(), fresh = !running && timer.baseMs === 0, ended = isEnded();
+    $("timeSet").disabled = !fresh;                                      // 시작 전에만 목표 시간을 바꿀 수 있음(초기화하면 다시 바꿀 수 있음)
+    $("clock").disabled = !fresh;
+    $("tStart").textContent = running ? "⏸ 일시정지" : ended ? "▶ 다시 시작" : (timer.baseMs > 0 ? "▶ 이어서" : "▶ 시작");
+    $("tReset").disabled = fresh;
+    $("timerNote").textContent = noteText(fresh);
+    if (!running) document.body.classList.remove("focus");
+    showClock();
+  }
+  /* 아직 기록하지 않은 집중 시간을 기록(세션 로그)에 쌓는다. 같은 집중은 한 줄로 합쳐지고, 연결된 할 일의 누적 시간에도 더해진다 */
+  function recordPending(now) {
+    var sec = timer.commit(now);
+    if (sec < 1) return 0;
+    var t = timer.taskId ? board.get(timer.taskId) : null;
+    sessions = E.Sessions.add(sessions, now, String(timer.sessionId || now), t ? t.title : NO_TASK, sec);
+    saveJSON(KEY + "-sessions", sessions);
+    if (t) { board.addStudy(t.id, sec); save(); }
+    return sec;
+  }
+  function refreshLogs() {
+    if (!$("viewRecent").hidden) renderRecent();
+    if (!$("viewPast").hidden) renderPast();
+  }
+
+  var onStart = guarded(function () {
+    var now = Date.now();
+    if (timer.running()) {                           // 일시정지: 지금까지의 집중 시간을 기록
+      timer.pause(now);
+      var sec = recordPending(now);
+      saveTimer(); ensureTick(); drawTimer(); render(); refreshLogs();
+      say(sec ? "⏸ " + fmtDur(sec) + " 집중한 것을 기록했어요." : "일시정지했어요.", sec ? "ok" : "");
+      return;
+    }
+    if (timer.finished(now)) timer.reset();           // 끝난 뒤 '다시 시작'이면 새 집중으로
+    var fresh = timer.baseMs === 0;
+    if (fresh && !timer.taskId && board.tasks.length) say("할 일을 연결하지 않아서 '" + NO_TASK + "'으로 기록돼요.", "");
+    timer.start(now);
+    clearPulse();
+    saveTimer(); ensureTick(); drawTimer();
+  });
+  var onReset = guarded(function () {
+    var now = Date.now();
+    if (timer.running()) timer.pause(now);
+    var sec = recordPending(now);
+    timer.reset();
+    clearPulse();
+    saveTimer(); ensureTick(); drawTimer(); render(); refreshLogs();
+    say(sec ? "✅ " + fmtDur(sec) + " 집중한 것을 기록하고 초기화했어요." : "초기화했어요.", sec ? "ok" : "");
+  });
+  function clearPulse() { clearTimeout(pulseTimer); $("ringWrap").classList.remove("pulse"); }
+  /* 00:00이 되면: 소리·진동·알림 없이, 링이 3초 동안 두 번 부드럽게 밝아졌다 가라앉고, 집중한 시간이 자동으로 기록된다 */
+  function completeCountdown(pulse) {
+    var now = Date.now();
+    timer.pause(now);
+    var sec = recordPending(now);
+    saveTimer(); drawTimer(); render(); refreshLogs();
+    if (pulse) {
+      var w = $("ringWrap");
+      w.classList.remove("pulse"); void w.offsetWidth;            // 같은 애니메이션을 다시 시작할 수 있게
+      w.classList.add("pulse");
+      clearTimeout(pulseTimer);
+      pulseTimer = setTimeout(function () { w.classList.remove("pulse"); }, 3000);
+    }
+    say("✅ " + fmtDur(sec) + " 집중을 기록했어요.", "ok");
+  }
+  function tick() {
+    try {
+      if (!timer.running()) return;
+      if (timer.finished(Date.now())) {
+        completeCountdown(true);
+        ensureTick();
+        return;
+      }
+      showClock();
+      $("timerNote").textContent = noteText(false);
+      var t = timer.taskId ? board.get(timer.taskId) : null;       // 연결된 카드의 누적 시간을 실시간으로
+      var span = document.querySelector(".task.linked .sub .t");
+      if (t && span) span.textContent = "⏱ " + fmtDur0((t.studySec || 0) + timer.pendingSeconds(Date.now()));
+      checkFocus();
+    } catch (e) { /* 다음 틱에 다시 */ }
+  }
+  function ensureTick() {
+    var running = timer.running();
+    if (running && !tickId) tickId = setInterval(tick, 1000);
+    if (!running && tickId) { clearInterval(tickId); tickId = null; }
+    setWake(running);
+  }
+
+  /* 할 일 카드를 누르면 타이머의 목표로 연결(다시 누르면 해제). 진행 중에는 바꾸지 않아 기록이 섞이지 않게 함 */
+  function link(id) {
+    var t = board.get(id); if (!t) return;
+    if (timer.running() || timer.baseMs > 0) {
+      if (timer.taskId !== id) say("진행 중인 타이머를 먼저 초기화한 뒤 다른 할 일을 연결해 주세요.", "warn");
+      return;
+    }
+    timer.taskId = timer.taskId === id ? null : id;
+    saveTimer(); render(); drawTimer();
+    say(timer.taskId ? "'" + t.title + "'을(를) 공부 목표로 연결했어요." : "연결을 풀었어요.", "ok");
+  }
+
+  /* ───────── 할 일 동작 ───────── */
+  function nameTaken(name) {
+    var f = E.cleanTitle(name).toLowerCase();
+    return board.tasks.some(function (t) { return E.cleanTitle(t.title).toLowerCase() === f; });
+  }
+  function showTop() {   // 바뀐 목록을 바로 볼 수 있게 TOP 3 제목이 화면 위쪽에 오도록 이동
+    try { $("topH").scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* 무시 */ }
+  }
+  function resetScores() { $("urg").value = "3"; $("imp").value = "3"; }
+  var onAdd = guarded(function (ev) {
+    ev.preventDefault();
+    var input = $("title");
+    var r = board.add(input.value, $("urg").value, $("imp").value);
+    if (!r.ok) { say(r.msg, "bad"); input.focus(); return; }
+    input.value = "";
+    resetScores();
+    save(); render();
+    say("추가했어요!", "ok");
+    showTop();
+    // 휴대폰에서는 입력창에 포커스를 주면 키보드가 목록을 가리므로, 마우스·키보드 기기에서만 포커스
+    try { if (window.matchMedia("(pointer:fine)").matches) input.focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
+  });
+  function refocus(act, id) {   // 다시 그린 뒤에도 키보드 위치가 유지되도록
+    try {
+      var n = document.querySelector('[data-act="' + act + '"][data-id="' + id + '"]');
+      if (n) n.focus({ preventScroll: true });
+    } catch (e) { /* 무시 */ }
+  }
+  function toggle(id) {
+    board.toggleDone(id); save(); render(); refocus("toggle", id);
+    var p = board.progress();
+    if (p.total && p.done === p.total) say("🎉 오늘의 3개를 모두 끝냈어요! '완료한 일 정리'를 누르면 다음 3개를 보여 드려요.", "ok");
+    else say("", "");
+  }
+  function del(id) {
+    var t = board.get(id); if (!t) return;
+    if (timer.taskId === id) {                      // 연결된 할 일을 지우면, 지금까지의 집중 시간은 먼저 기록
+      var now = Date.now();
+      if (timer.running()) timer.pause(now);
+      recordPending(now);
+      timer.taskId = null; saveTimer(); ensureTick(); drawTimer();
+    }
+    lastRemoved = JSON.parse(JSON.stringify(board.get(id)));
+    board.remove(id); save(); render();
+    say("삭제했어요.", "", undo);
+  }
+  function undo() {
+    if (!lastRemoved) return;
+    var t = lastRemoved; lastRemoved = null;
+    if (nameTaken(t.title)) { say("같은 이름의 할 일이 이미 있어서 되돌릴 수 없어요.", "warn"); return; }
+    if (!board.get(t.id) && board.tasks.length < E.MAX_TASKS) {
+      if (t.pinned && board.tasks.some(function (x) { return x.pinned; })) t.pinned = false;   // 핀은 항상 1개만
+      board.tasks.push(t); save(); render(); say("되돌렸어요.", "ok");
+    }
+  }
+  var onList = guarded(function (ev) {
+    var n = ev.target.closest ? ev.target.closest("[data-act]") : null;
+    if (!n) return;
+    var id = parseInt(n.getAttribute("data-id"), 10), act = n.getAttribute("data-act");
+    if (ev.type === "change" && act === "toggle") toggle(id);
+    else if (ev.type === "click" && act === "link") link(id);
+    else if (ev.type === "click" && act === "del") del(id);
+  });
+  var onFinished = guarded(function () {
+    var n = board.clearFinished();
+    save(); render();
+    say(n ? "완료한 일 " + n + "개를 정리했어요." : "정리할 완료한 일이 없어요.", n ? "ok" : "");
+  });
+
+  /* ───────── 집중 기록(날짜 · 목표 · 몰입 시간) ───────── */
+  function dayLabel(key, now) {
+    var p = key.split("-"), d = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+    var t = new Date(now); t.setHours(0, 0, 0, 0);
+    var diff = Math.round((t - d) / 86400000);
+    return (d.getMonth() + 1) + "월 " + d.getDate() + "일 (" + DOW[d.getDay()] + ")" + (diff === 0 ? " · 오늘" : diff === 1 ? " · 어제" : "");
+  }
+  /* 기록 한 줄: 할 일을 연결해서 쓴 기록은 눌러서 오늘의 TOP 3 맨 위로 다시 불러올 수 있다 */
+  function logRow(goal, sec, ph) {
+    var none = goal === NO_TASK || goal === NO_TASK_OLD, again = !ph && !none;
+    var row = el(again ? "button" : "div", "log-row" + (ph ? " ph" : "") + (again ? " again" : ""));
+    if (again) {
+      row.type = "button";
+      row.setAttribute("data-review", goal);
+      row.setAttribute("aria-label", goal + " " + fmtDur0(sec) + ", 누르면 오늘의 TOP 3 맨 위로 다시 불러와요");
+    }
+    row.appendChild(el("span", "lg-goal" + (none ? " none" : ""), none ? NO_TASK : goal));   // 할 일을 연결하지 않고 쓴 기록은 같은 이름으로 흐리게
+    var right = el("span", "lg-right");
+    right.appendChild(el("span", "lg-dur", fmtDur0(sec)));
+    if (again) right.appendChild(el("span", "lg-re", "↺"));
+    row.appendChild(right);
+    return row;
+  }
+  /* 기록이 없어도 빈 틀(— · 0분)이 먼저 보이게 */
+  function skeleton(box) {
+    var h = el("div", "log-day ph", "—");
+    box.appendChild(h);
+    for (var i = 0; i < 3; i++) box.appendChild(logRow("—", 0, true));
+  }
+  function renderLog(box, list, withMonth) {
+    var now = Date.now(), lastDay = null, lastMonth = null;
+    box.textContent = "";
+    if (!list.length) { skeleton(box); return; }
+    list.forEach(function (x) {
+      if (withMonth && x.day.slice(0, 7) !== lastMonth) {
+        lastMonth = x.day.slice(0, 7);
+        box.appendChild(el("div", "log-month", lastMonth.slice(0, 4) + "년 " + parseInt(lastMonth.slice(5), 10) + "월"));
+        lastDay = null;
+      }
+      if (x.day !== lastDay) { lastDay = x.day; box.appendChild(el("div", "log-day", dayLabel(x.day, now))); }
+      box.appendChild(logRow(x.goal, x.seconds, false));
+    });
+  }
+  function renderRecent() { renderLog($("recentLog"), E.Sessions.split(sessions, Date.now()).recent, false); }
+  function renderPast() {
+    var past = E.Sessions.split(sessions, Date.now()).past;
+    renderLog($("pastLog"), past.slice(0, pastShown), true);
+    $("pastMore").hidden = past.length <= pastShown;
+  }
+  /* 과거 기록 한 줄을 누르면: 같은 이름의 할 일이 있으면 되살리고, 없으면 새로 만들어 오늘의 TOP 3 맨 위로 올린 뒤 타이머에 연결 */
+  var onReview = guarded(function (ev) {
+    var n = ev.target.closest ? ev.target.closest("[data-review]") : null;
+    if (!n) return;
+    var goal = n.getAttribute("data-review"), f = E.cleanTitle(goal).toLowerCase();
+    var t = board.tasks.filter(function (x) { return E.cleanTitle(x.title).toLowerCase() === f; })[0];
+    if (!t) {
+      var r = board.add(goal, 3, 3);
+      if (!r.ok) { say(r.msg, "bad"); return; }
+      t = board.tasks[board.tasks.length - 1];
+    }
+    board.bringToTop(t.id);
+    save();
+    var linked = !timer.running() && timer.baseMs === 0;           // 진행 중인 타이머가 없으면 바로 이어서 쓸 수 있게 연결
+    if (linked) { timer.taskId = t.id; saveTimer(); }
+    showTab("main");
+    render(); drawTimer();
+    say(linked ? "'" + t.title + "'을(를) 오늘의 TOP 3 맨 위로 불러왔어요. 시작을 눌러 이어가세요."
+      : "'" + t.title + "'을(를) 오늘의 TOP 3 맨 위로 불러왔어요. (진행 중인 타이머를 초기화하면 연결할 수 있어요)", "ok");
+  });
+
+  function showTab(name) {
+    var map = { main: ["viewMain", "tabMain"], recent: ["viewRecent", "tabRecent"], past: ["viewPast", "tabPast"] };
+    Object.keys(map).forEach(function (k) {
+      var on = k === name;
+      $(map[k][0]).hidden = !on;
+      $(map[k][1]).className = on ? "on" : "";
+      $(map[k][1]).setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.body.classList.toggle("tab-rec", name !== "main");
+    if (name !== "main") document.body.classList.remove("focus");
+    if (name === "recent") renderRecent();
+    if (name === "past") { pastShown = 150; renderPast(); }
+    try { window.scrollTo(0, 0); } catch (e) { /* 무시 */ }
+  }
+
+  /* ───────── 자동 집중 모드 ─────────
+     타이머가 돌아가는 중 15초 동안 조작이 없으면 탭·목록·입력줄이 서서히 사라지고 제목과 시간만 남는다.
+     화면을 건드리면 바로 돌아오며, 깨우는 그 한 번의 터치는 아래 버튼을 누르지 않게 막는다. */
+  function checkFocus() {
+    var on = timer.running() && !$("viewMain").hidden && Date.now() - lastActive > FOCUS_MS;
+    document.body.classList.toggle("focus", on);
+  }
+  function activity(ev) {
+    lastActive = Date.now();
+    if (document.body.classList.contains("focus")) {
+      document.body.classList.remove("focus");
+      if (ev && (ev.type === "pointerdown" || ev.type === "touchstart" || ev.type === "keydown")) swallowUntil = Date.now() + 500;
+    }
+  }
+
+  /* ───────── 시작 ───────── */
+  function boot() {
+    board = load();
+    timer = E.Timer.fromJSON(loadJSON(KEY + "-timer"), Date.now());
+    sessions = E.Sessions.clean(loadJSON(KEY + "-sessions"));
+    if (localStorage.getItem(KEY + "-sessions") === null) {          // 예전 버전의 날짜별 기록이 있으면 집중 기록으로 옮김
+      var old = E.Sessions.fromTaskTime(loadJSON(KEY + "-tasktime"));
+      if (old.length) { sessions = old; saveJSON(KEY + "-sessions", sessions); }
+    }
+    buildWheels();
+    var memoEl = $("memo");                                         // 한 줄 메모('기록 :'): 언제든 직접 입력하고 고칠 수 있음
+    if (memoEl) {
+      try { memoEl.value = localStorage.getItem(KEY + "-memo") || ""; } catch (e) { /* 무시 */ }
+      var memoTimer = null;
+      memoEl.addEventListener("input", function () {
+        clearTimeout(memoTimer);
+        memoTimer = setTimeout(function () { try { localStorage.setItem(KEY + "-memo", memoEl.value); } catch (e) { /* 무시 */ } }, 250);
+      });
+      memoEl.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); memoEl.blur(); } });
+    }
+
+    function on(id, type, fn) { var n = $(id); if (n) n.addEventListener(type, fn); }   // 요소가 없어도 나머지 버튼이 죽지 않게
+    on("addForm", "submit", onAdd);
+    on("topList", "click", onList);
+    on("topList", "change", onList);
+    on("waitList", "click", onList);
+    on("btnFinished", "click", onFinished);
+    on("tabMain", "click", function () { showTab("main"); });
+    on("tabRecent", "click", function () { showTab("recent"); });
+    on("tabPast", "click", function () { showTab("past"); });
+    on("pastMore", "click", function () { pastShown += 150; renderPast(); });
+    on("recentLog", "click", onReview);
+    on("pastLog", "click", onReview);
+    on("timeSet", "click", onClockClick);
+    on("sheetQuick", "click", onQuickSec);
+    on("clock", "click", onClockClick);
+    on("sheetOk", "click", closeSheet);
+    on("sheetBack", "click", closeSheet);
+    document.addEventListener("keydown", onSheetKey);
+    Object.keys(WHEELS).forEach(function (id) { on(id, "scroll", onWheelScroll); on(id, "keydown", onWheelKey); });
+    on("tStart", "click", onStart);
+    on("tReset", "click", onReset);
+
+    ["pointerdown", "touchstart", "keydown", "mousemove", "wheel", "scroll"].forEach(function (t) {
+      document.addEventListener(t, activity, { passive: true });
+    });
+    document.addEventListener("click", function (ev) {            // 집중 모드를 깨운 터치가 버튼으로 새어 들어가지 않게
+      if (Date.now() < swallowUntil) { ev.stopPropagation(); ev.preventDefault(); }
+    }, true);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) { tick(); if (timer.running()) setWake(true); }
+    });
+
+    if (timer.mode !== "down") {                                  // 아주 예전 버전의 스톱워치 상태가 남아 있으면 기록하고 카운트다운으로
+      var nowB = Date.now();
+      if (timer.running()) timer.pause(nowB);
+      recordPending(nowB);
+      timer.reset(); timer.mode = "down"; saveTimer();
+    }
+    render();
+    if (timer.running() && timer.finished(Date.now())) completeCountdown(false);   // 닫아 둔 사이에 시간이 다 된 경우: 조용히 기록만
+    drawTimer();
+    ensureTick();
+
+    // 어떤 오류가 나도 화면이 멈추거나 비지 않도록
+    window.addEventListener("error", function () { say("작은 문제가 생겼지만 괜찮아요. 하던 내용은 그대로 있어요.", "warn"); });
+    window.addEventListener("unhandledrejection", function () { say("작은 문제가 생겼지만 괜찮아요.", "warn"); });
+
+    // 홈 화면에 추가했을 때 오프라인에서도 열리도록(https 또는 localhost에서만 동작)
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+      navigator.serviceWorker.register("sw.js").catch(function () { /* 실패해도 앱은 정상 */ });
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+})();

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="긴급도·중요도 점수로 오늘 먼저 할 3가지를 골라 주고, 조용한 집중 타이머로 실천하는 프로그램">
+<title>오늘의 우선순위 딱 3개!</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=41">
+</head>
+<body>
+<noscript><p class="noscript">이 페이지는 JavaScript가 켜져 있어야 동작해요. 브라우저 설정에서 켜 주세요.</p></noscript>
+
+<nav class="tabs" id="tabs" aria-label="화면 전환">
+  <div class="seg3" role="tablist">
+    <button type="button" id="tabMain" class="on" role="tab" aria-selected="true" aria-controls="viewMain">타이머</button>
+    <button type="button" id="tabRecent" role="tab" aria-selected="false" aria-controls="viewRecent">최근 기록</button>
+    <button type="button" id="tabPast" role="tab" aria-selected="false" aria-controls="viewPast">지난 기록</button>
+  </div>
+</nav>
+
+<main class="wrap">
+
+  <!-- ───────── 타이머 ───────── -->
+  <section id="viewMain" role="tabpanel" aria-labelledby="tabMain">
+
+    <div id="timerArea" class="timer-area">
+      <p id="curTitle" class="cur-title">아래 할 일을 눌러 타이머에 연결하세요</p>
+
+      <div id="ringWrap" class="ring-wrap">
+        <svg class="ring" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <circle class="ring-bg" cx="100" cy="100" r="90"></circle>
+          <circle class="ring-inner" cx="100" cy="100" r="64"></circle>
+          <g class="ticks"><line class="tick major" x1="100.00" y1="30.00" x2="100.00" y2="22.00"></line><line class="tick" x1="107.74" y1="26.41" x2="108.15" y2="22.43"></line><line class="tick" x1="115.39" y1="27.62" x2="116.22" y2="23.70"></line><line class="tick" x1="122.87" y1="29.62" x2="124.10" y2="25.82"></line><line class="tick" x1="130.10" y1="32.40" x2="131.73" y2="28.74"></line><line class="tick major" x1="135.00" y1="39.38" x2="139.00" y2="32.45"></line><line class="tick" x1="143.50" y1="40.13" x2="145.85" y2="36.90"></line><line class="tick" x1="149.52" y1="45.01" x2="152.19" y2="42.03"></line><line class="tick" x1="154.99" y1="50.48" x2="157.97" y2="47.81"></line><line class="tick" x1="159.87" y1="56.50" x2="163.10" y2="54.15"></line><line class="tick major" x1="160.62" y1="65.00" x2="167.55" y2="61.00"></line><line class="tick" x1="167.60" y1="69.90" x2="171.26" y2="68.27"></line><line class="tick" x1="170.38" y1="77.13" x2="174.18" y2="75.90"></line><line class="tick" x1="172.38" y1="84.61" x2="176.30" y2="83.78"></line><line class="tick" x1="173.59" y1="92.26" x2="177.57" y2="91.85"></line><line class="tick major" x1="170.00" y1="100.00" x2="178.00" y2="100.00"></line><line class="tick" x1="173.59" y1="107.74" x2="177.57" y2="108.15"></line><line class="tick" x1="172.38" y1="115.39" x2="176.30" y2="116.22"></line><line class="tick" x1="170.38" y1="122.87" x2="174.18" y2="124.10"></line><line class="tick" x1="167.60" y1="130.10" x2="171.26" y2="131.73"></line><line class="tick major" x1="160.62" y1="135.00" x2="167.55" y2="139.00"></line><line class="tick" x1="159.87" y1="143.50" x2="163.10" y2="145.85"></line><line class="tick" x1="154.99" y1="149.52" x2="157.97" y2="152.19"></line><line class="tick" x1="149.52" y1="154.99" x2="152.19" y2="157.97"></line><line class="tick" x1="143.50" y1="159.87" x2="145.85" y2="163.10"></line><line class="tick major" x1="135.00" y1="160.62" x2="139.00" y2="167.55"></line><line class="tick" x1="130.10" y1="167.60" x2="131.73" y2="171.26"></line><line class="tick" x1="122.87" y1="170.38" x2="124.10" y2="174.18"></line><line class="tick" x1="115.39" y1="172.38" x2="116.22" y2="176.30"></line><line class="tick" x1="107.74" y1="173.59" x2="108.15" y2="177.57"></line><line class="tick major" x1="100.00" y1="170.00" x2="100.00" y2="178.00"></line><line class="tick" x1="92.26" y1="173.59" x2="91.85" y2="177.57"></line><line class="tick" x1="84.61" y1="172.38" x2="83.78" y2="176.30"></line><line class="tick" x1="77.13" y1="170.38" x2="75.90" y2="174.18"></line><line class="tick" x1="69.90" y1="167.60" x2="68.27" y2="171.26"></line><line class="tick major" x1="65.00" y1="160.62" x2="61.00" y2="167.55"></line><line class="tick" x1="56.50" y1="159.87" x2="54.15" y2="163.10"></line><line class="tick" x1="50.48" y1="154.99" x2="47.81" y2="157.97"></line><line class="tick" x1="45.01" y1="149.52" x2="42.03" y2="152.19"></line><line class="tick" x1="40.13" y1="143.50" x2="36.90" y2="145.85"></line><line class="tick major" x1="39.38" y1="135.00" x2="32.45" y2="139.00"></line><line class="tick" x1="32.40" y1="130.10" x2="28.74" y2="131.73"></line><line class="tick" x1="29.62" y1="122.87" x2="25.82" y2="124.10"></line><line class="tick" x1="27.62" y1="115.39" x2="23.70" y2="116.22"></line><line class="tick" x1="26.41" y1="107.74" x2="22.43" y2="108.15"></line><line class="tick major" x1="30.00" y1="100.00" x2="22.00" y2="100.00"></line><line class="tick" x1="26.41" y1="92.26" x2="22.43" y2="91.85"></line><line class="tick" x1="27.62" y1="84.61" x2="23.70" y2="83.78"></line><line class="tick" x1="29.62" y1="77.13" x2="25.82" y2="75.90"></line><line class="tick" x1="32.40" y1="69.90" x2="28.74" y2="68.27"></line><line class="tick major" x1="39.38" y1="65.00" x2="32.45" y2="61.00"></line><line class="tick" x1="40.13" y1="56.50" x2="36.90" y2="54.15"></line><line class="tick" x1="45.01" y1="50.48" x2="42.03" y2="47.81"></line><line class="tick" x1="50.48" y1="45.01" x2="47.81" y2="42.03"></line><line class="tick" x1="56.50" y1="40.13" x2="54.15" y2="36.90"></line><line class="tick major" x1="65.00" y1="39.38" x2="61.00" y2="32.45"></line><line class="tick" x1="69.90" y1="32.40" x2="68.27" y2="28.74"></line><line class="tick" x1="77.13" y1="29.62" x2="75.90" y2="25.82"></line><line class="tick" x1="84.61" y1="27.62" x2="83.78" y2="23.70"></line><line class="tick" x1="92.26" y1="26.41" x2="91.85" y2="22.43"></line></g>
+          <circle id="ringFg" class="ring-fg" cx="100" cy="100" r="90" transform="rotate(-90 100 100)"></circle>
+        </svg>
+        <button type="button" id="clock" class="clock" aria-label="타이머 시간">50:00</button>
+      </div>
+
+      <div id="timerSetup" class="timer-setup">
+        <button type="button" id="timeSet" class="setbtn" aria-label="공부할 시간 설정">⏱ <span id="timeSetVal">50분</span> · 시간 설정</button>
+      </div>
+
+      <p id="timerNote" class="note center"></p>
+      <div class="timer-btns" id="timerBtns">
+        <button type="button" id="tStart" class="primary">▶ 시작</button>
+        <button type="button" id="tReset">↺ 초기화</button>
+      </div>
+    </div>
+
+    <section id="listArea" class="list-area" aria-label="할 일 목록">
+      <div class="list-head">
+        <h2 id="topH">오늘의 TOP 3</h2>
+        <button type="button" id="btnFinished" class="linkbtn">완료한 일 정리</button>
+      </div>
+      <div class="memo-row">
+        <label for="memo">기록 :</label>
+        <input id="memo" type="text" maxlength="80" placeholder="한 줄 메모" aria-label="기록: 한 줄 메모(언제든 직접 입력하고 고칠 수 있어요)" enterkeyhint="done">
+      </div>
+      <div id="topList"></div>
+
+      <div id="waitSec" hidden>
+        <h2 id="waitH">대기 중 <span id="waitCount"></span></h2>
+        <div id="waitList"></div>
+      </div>
+    </section>
+
+    <form id="addForm" class="addbar" autocomplete="off" novalidate>
+      <div class="score-row">
+        <div class="sc">
+          <label for="urg">긴급도</label>
+          <select id="urg" name="urg" aria-label="긴급도(1 여유, 2 조금 여유, 3 보통, 4 조금 급함, 5 급함)">
+            <option value="1">1 여유</option><option value="2">2 조금 여유</option><option value="3" selected>3 보통</option><option value="4">4 조금 급함</option><option value="5">5 급함</option>
+          </select>
+        </div>
+        <div class="sc">
+          <label for="imp">중요도</label>
+          <select id="imp" name="imp" aria-label="중요도(1 사소, 2 조금 사소, 3 보통, 4 조금 중요, 5 중요)">
+            <option value="1">1 사소</option><option value="2">2 조금 사소</option><option value="3" selected>3 보통</option><option value="4">4 조금 중요</option><option value="5">5 중요</option>
+          </select>
+        </div>
+      </div>
+      <div class="add-row">
+        <input id="title" name="title" type="text" maxlength="200" placeholder="+ 할 일과 중요도 점수를 입력하세요" aria-label="할 일 이름" enterkeyhint="done">
+        <button type="submit" class="primary">추가</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- ───────── 최근 기록(최근 7일) ───────── -->
+  <section id="viewRecent" role="tabpanel" aria-labelledby="tabRecent" hidden>
+    <div id="recentLog" class="log"></div>
+  </section>
+
+  <!-- ───────── 지난 기록(7일이 지난 기록) ───────── -->
+  <section id="viewPast" role="tabpanel" aria-labelledby="tabPast" hidden>
+    <div id="pastLog" class="log"></div>
+    <button type="button" id="pastMore" class="linkbtn more" hidden>더 보기</button>
+    <p class="fine">데이터는 기기 내부에만 안전하게 보관됩니다.</p>
+  </section>
+
+</main>
+
+<div id="timeSheet" class="sheet" hidden>
+  <div id="sheetBack" class="sheet-backdrop"></div>
+  <div id="sheetCard" class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1">
+    <h2 id="sheetTitle">공부할 시간</h2>
+    <div class="wheel-set">
+      <div class="wheel-labels" aria-hidden="true"><span>시간</span><i></i><span>분</span><i></i><span>초</span></div>
+      <div class="wheel" role="group" aria-label="공부할 시간을 시·분·초로 정하기">
+        <div class="wheel-band" aria-hidden="true"></div>
+        <div class="wheel-col" id="wH" role="spinbutton" tabindex="0" aria-label="시간" aria-valuemin="0" aria-valuemax="23" aria-valuenow="0"></div>
+        <span class="wheel-colon" aria-hidden="true">:</span>
+        <div class="wheel-col" id="wM" role="spinbutton" tabindex="0" aria-label="분" aria-valuemin="0" aria-valuemax="59" aria-valuenow="50"></div>
+        <span class="wheel-colon" aria-hidden="true">:</span>
+        <div class="wheel-col" id="wS" role="spinbutton" tabindex="0" aria-label="초" aria-valuemin="0" aria-valuemax="59" aria-valuenow="0"></div>
+      </div>
+      <div id="sheetQuick" class="quick-row">
+        <button type="button" class="quickmin" data-sec="1500">25분</button>
+        <button type="button" class="quickmin" data-sec="3000">50분</button>
+        <button type="button" class="quickmin" data-sec="5400">90분</button>
+      </div>
+    </div>
+    <p id="sheetErr" class="note center"></p>
+    <button type="button" id="sheetOk" class="primary">확인</button>
+  </div>
+</div>
+
+<div id="msg" class="msg" role="status" aria-live="polite"></div>
+
+<script src="engine.js?v=41"></script>
+<script src="app.js?v=41"></script>
+</body>
+</html>
