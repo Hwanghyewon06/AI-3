@@ -791,6 +791,7 @@ function restoreSnap(list) {
       if (old.length) { sessions = old; saveJSON(KEY + "-sessions", sessions); }
     }
     buildWheels();
+    initSoundUI();///////////////////////////////////////////////////////////////////////////////// 추
     var memoEl = $("memo");                                         // 한 줄 메모('기록 :'): 언제든 직접 입력하고 고칠 수 있음
     if (memoEl) {
       try { memoEl.value = localStorage.getItem(KEY + "-memo") || ""; } catch (e) { /* 무시 */ }
