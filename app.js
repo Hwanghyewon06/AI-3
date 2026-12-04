@@ -376,7 +376,7 @@ function recordPending(now) {
   /* ───── 소리: 4가지 종류 · 켜고 끄기 · 볼륨 (소리 파일 없이 브라우저가 직접 만듦) ───── */
 var SOUND_KEY = "priority-picker-v1-sound";
 var SOUNDS = [
-  { id: "rooster", name: " 닭 울음소리 " },
+  { id: "rooster", name: " 뻐꾸기 소리 " },
   { id: "school",  name: " 학교 종소리 " },
   { id: "alarm",   name: " 자명종 " },
   { id: "desk",    name: " 탁상시계 알람 " }
@@ -418,16 +418,14 @@ function blip(c, out, type, f1, f2, at, dur, peak) {
   o.connect(g); g.connect(out);
   o.start(at); o.stop(at + dur + 0.05);
 }
-
 function sndRooster(c, out, t) {
 
-  function cuckoo(start, duration, volume) {
+  function cuckoo(start, duration, volume, lowFreq, highFreq) {
     var osc1 = c.createOscillator();
     var osc2 = c.createOscillator();
     var gain = c.createGain();
     var filter = c.createBiquadFilter();
 
-    // 뻐꾸기 소리의 기본음
     osc1.type = "sine";
     osc2.type = "triangle";
 
@@ -435,14 +433,15 @@ function sndRooster(c, out, t) {
     filter.frequency.value = 750;
     filter.Q.value = 1.2;
 
-    // 첫 음에서 두 번째 음으로 올라가는 주파수 변화
-    osc1.frequency.setValueAtTime(520, start);
-    osc1.frequency.exponentialRampToValueAtTime(680, start + duration * 0.45);
-    osc1.frequency.exponentialRampToValueAtTime(480, start + duration);
+    // 첫 번째 음: 낮은 소리에서 높은 소리로
+    osc1.frequency.setValueAtTime(lowFreq, start);
+    osc1.frequency.linearRampToValueAtTime(highFreq, start + duration * 0.4);
+    osc1.frequency.linearRampToValueAtTime(lowFreq * 0.85, start + duration);
 
-    osc2.frequency.setValueAtTime(1040, start);
-    osc2.frequency.exponentialRampToValueAtTime(1360, start + duration * 0.45);
-    osc2.frequency.exponentialRampToValueAtTime(960, start + duration);
+    // 두 번째 배음
+    osc2.frequency.setValueAtTime(lowFreq * 2, start);
+    osc2.frequency.linearRampToValueAtTime(highFreq * 2, start + duration * 0.4);
+    osc2.frequency.linearRampToValueAtTime(lowFreq * 1.7, start + duration);
 
     gain.gain.setValueAtTime(0.001, start);
     gain.gain.linearRampToValueAtTime(volume, start + 0.04);
@@ -460,9 +459,11 @@ function sndRooster(c, out, t) {
     osc2.stop(start + duration + 0.02);
   }
 
-  // 뻐꾹, 뻐꾹
-  cuckoo(t, 0.38, 0.35);
-  cuckoo(t + 0.52, 0.55, 0.35);
+  // 첫 번째 울음
+  cuckoo(t, 0.38, 0.35, 350, 700);
+
+  // 두 번째 울음
+  cuckoo(t + 0.52, 0.55, 0.35, 300, 600);
 }
 
 
