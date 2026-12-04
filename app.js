@@ -345,6 +345,8 @@ function recordPending(now) {
 
   var onStart = guarded(function () {
     var now = Date.now();
+    if (soundOn) getCtx();////////// 추가
+    stopSound(); ///////////////////////////////////////추가
     if (timer.running()) {                           // 일시정지: 지금까지의 집중 시간을 기록
       timer.pause(now);
       var sec = recordPending(now);
@@ -361,6 +363,7 @@ function recordPending(now) {
   });
   var onReset = guarded(function () {
     var now = Date.now();
+    stopSound(); //////////////////추가
     if (timer.running()) timer.pause(now);
     var sec = recordPending(now);
     timer.reset();
@@ -370,12 +373,163 @@ function recordPending(now) {
   });
   function clearPulse() { clearTimeout(pulseTimer); $("ringWrap").classList.remove("pulse"); }
   /* 00:00이 되면: 소리·진동·알림 없이, 링이 3초 동안 두 번 부드럽게 밝아졌다 가라앉고, 집중한 시간이 자동으로 기록된다 */
+  /* ───── 소리: 4가지 종류 · 켜고 끄기 · 볼륨 (소리 파일 없이 브라우저가 직접 만듦) ───── */
+var SOUND_KEY = "priority-picker-v1-sound";
+var SOUNDS = [
+  { id: "rooster", name: " 닭 울음소리 " },
+  { id: "school",  name: " 학교 종소리 " },
+  { id: "alarm",   name: " 자명종 " },
+  { id: "desk",    name: " 탁상시계 알람 " }
+];
+var soundOn = false, soundId = "school", soundVol = 0.6, audioCtx = null;
+var soundOut = null;
+function stopSound() {
+  try { if (soundOut) { soundOut.gain.value = 0; soundOut.disconnect(); soundOut = null; } } catch (e) { soundOut = null; }
+}
+function loadSound() {
+  try {
+    var s = JSON.parse(localStorage.getItem(SOUND_KEY) || "null");
+    if (s && typeof s === "object") {
+      soundOn = s.on === true;
+      if (SOUNDS.some(function (x) { return x.id === s.id; })) soundId = s.id;
+      if (typeof s.vol === "number" && s.vol >= 0 && s.vol <= 1) soundVol = s.vol;
+    }
+  } catch (e) { /* 무시 */ }
+}
+function saveSound() {
+  try { localStorage.setItem(SOUND_KEY, JSON.stringify({ on: soundOn, id: soundId, vol: soundVol })); } catch (e) { /* 무시 */ }
+}
+function getCtx() {                                // 소리를 낼 수 있는 상태로 준비
+  try {
+    if (!audioCtx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  } catch (e) { audioCtx = null; }
+  return audioCtx;
+}
+/* 소리 한 토막: 부드럽게 시작하고 끝남. f2가 있으면 음높이가 f1에서 f2로 미끄러짐 */
+function blip(c, out, type, f1, f2, at, dur, peak) {
+  var o = c.createOscillator(), g = c.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f1, at);
+  if (f2 && f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, at + dur);
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(peak, at + Math.min(0.02, dur / 4));
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  o.connect(g); g.connect(out);
+  o.start(at); o.stop(at + dur + 0.05);
+}
+function sndRooster(c, out, t) {                   // 꼬-끼-오~
+  var lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2400; lp.connect(out);
+  blip(c, lp, "sawtooth", 500, 700, t, 0.18, 0.5);
+  blip(c, lp, "sawtooth", 800, 1000, t + 0.24, 0.22, 0.5);
+  blip(c, lp, "sawtooth", 1000, 600, t + 0.5, 0.6, 0.5);
+}
+function sndSchool(c, out, t) {                    // 딩-동-댕-동
+  [784, 659, 880, 784].forEach(function (f, i) {
+    blip(c, out, "sine", f, 0, t + i * 0.55, 1.0, 0.5);
+    blip(c, out, "sine", f * 2, 0, t + i * 0.55, 0.6, 0.12);
+  });
+}
+function sndAlarm(c, out, t) {                     // 따르르릉 × 3
+  for (var b = 0; b < 3; b++)
+    for (var i = 0; i < 14; i++)
+      blip(c, out, "square", i % 2 ? 1900 : 1700, 0, t + b * 1.0 + i * 0.07, 0.05, 0.18);
+}
+function sndDesk(c, out, t) {                      // 삐-삐-삐-삐 × 2
+  for (var g = 0; g < 2; g++)
+    for (var i = 0; i < 4; i++)
+      blip(c, out, "square", 2400, 0, t + g * 1.2 + i * 0.2, 0.1, 0.18);
+}
+function playSound(id, force) {                    // force=true면 켜기/끄기와 관계없이 들려 줌(미리 듣기)
+  if (!force && !soundOn) return;
+  var c = getCtx(); if (!c) return;
+  stopSound();
+  var out = c.createGain();
+  soundOut = out;
+  out.gain.value = soundVol * soundVol;            // 슬라이더가 자연스럽게 느껴지도록 제곱
+  out.connect(c.destination);
+  var t = c.currentTime + 0.05;
+  ({ rooster: sndRooster, school: sndSchool, alarm: sndAlarm, desk: sndDesk }[id] || sndSchool)(c, out, t);
+}
+function playDone() { playSound(soundId, false); } /* 시간이 끝났을 때 */
+
+/* 소리 버튼과 패널을 타이머 링 옆에 만든다 */
+function initSoundUI() {
+  loadSound();
+  var ring = $("ringWrap");
+  if (!ring || !ring.parentNode) return;
+  var host = ring.parentNode;
+  var st = document.createElement("style");
+  st.textContent =
+    ".snd-btn{position:absolute;top:8px;left:6px;z-index:5;width:44px;height:44px;border-radius:14px;border:1px solid #2a2d33;background:#121418;color:#cfd8d6;font-size:20px;cursor:pointer}" +
+    ".snd-btn.on{border-color:#6f9b95}" +
+    ".snd-panel{position:absolute;top:58px;left:6px;z-index:6;width:min(270px,calc(100% - 12px));padding:12px;border-radius:14px;border:1px solid #2a2d33;background:#121418;box-shadow:0 8px 24px rgba(0,0,0,.6);color:#e6ecea;font-size:15px}" +
+    ".snd-panel[hidden]{display:none}" +
+    ".snd-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:700}" +
+    ".snd-toggle{border:1px solid #2a2d33;background:#0b0c0e;color:#cfd8d6;border-radius:999px;padding:4px 12px;cursor:pointer}" +
+    ".snd-toggle[aria-pressed=true]{border-color:#6f9b95;color:#9ccbc4}" +
+    ".snd-row{display:flex;align-items:center;gap:6px;padding:2px;border-radius:10px}" +
+    ".snd-row.sel{background:#1d2a28}" +
+    ".snd-pick{flex:1;text-align:left;background:none;border:none;color:inherit;font-size:15px;padding:8px 6px;cursor:pointer}" +
+    ".snd-play{border:1px solid #2a2d33;background:#0b0c0e;color:#cfd8d6;border-radius:8px;padding:4px 10px;cursor:pointer}" +
+    ".snd-vol{display:flex;align-items:center;gap:8px;margin-top:10px}" +
+    ".snd-vol input{flex:1}";
+  document.head.appendChild(st);
+  try { if (getComputedStyle(host).position === "static") host.style.position = "relative"; } catch (e) { /* 무시 */ }
+
+  var btn = el("button", "snd-btn"); btn.type = "button"; btn.setAttribute("aria-expanded", "false");
+  var panel = el("div", "snd-panel"); panel.hidden = true;
+  var top = el("div", "snd-top"); top.appendChild(el("span", "", "🔊 소리"));
+  var tg = el("button", "snd-toggle"); tg.type = "button"; top.appendChild(tg);
+  var rows = el("div", "snd-rows");
+  SOUNDS.forEach(function (s) {
+    var r = el("div", "snd-row"); r.setAttribute("data-id", s.id);
+    var pick = el("button", "snd-pick", s.name); pick.type = "button";
+    pick.addEventListener("click", function () { soundId = s.id; saveSound(); draw(); playSound(s.id, true); });
+    var pl = el("button", "snd-play", "▶"); pl.type = "button"; pl.setAttribute("aria-label", s.name + " 들어보기");
+    pl.addEventListener("click", function () { playSound(s.id, true); });
+    r.appendChild(pick); r.appendChild(pl); rows.appendChild(r);
+  });
+  var vr = el("div", "snd-vol"); vr.appendChild(el("span", "", "🔈"));
+  var vol = document.createElement("input");
+  vol.type = "range"; vol.min = "0"; vol.max = "100"; vol.step = "1"; vol.setAttribute("aria-label", "소리 크기");
+  var vv = el("span", "snd-vv"); vr.appendChild(vol); vr.appendChild(vv);
+  panel.appendChild(top); panel.appendChild(rows); panel.appendChild(vr);
+
+  function draw() {
+    btn.className = "snd-btn" + (soundOn ? " on" : "");
+    btn.textContent = soundOn ? "🔔" : "🔕";
+    btn.setAttribute("aria-label", "소리 설정 (현재 " + (soundOn ? "켜짐" : "꺼짐") + ")");
+    tg.textContent = soundOn ? "켜짐" : "꺼짐";
+    tg.setAttribute("aria-pressed", soundOn ? "true" : "false");
+    Array.prototype.forEach.call(rows.children, function (r) {
+      var on = r.getAttribute("data-id") === soundId;
+      r.className = "snd-row" + (on ? " sel" : "");
+      r.firstChild.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    vol.value = String(Math.round(soundVol * 100));
+    vv.textContent = Math.round(soundVol * 100) + "%";
+  }
+  function setOpen(o) { panel.hidden = !o; btn.setAttribute("aria-expanded", o ? "true" : "false"); if (o) getCtx(); }
+
+  btn.addEventListener("click", function (ev) { ev.stopPropagation(); setOpen(panel.hidden); });
+  tg.addEventListener("click", function () { soundOn = !soundOn; saveSound(); draw(); if (soundOn) getCtx(); });
+  vol.addEventListener("input", function () { soundVol = parseInt(vol.value, 10) / 100; saveSound(); vv.textContent = vol.value + "%"; });
+  vol.addEventListener("change", function () { playSound(soundId, true); });
+  document.addEventListener("click", function (ev) { if (!panel.hidden && !panel.contains(ev.target) && ev.target !== btn) setOpen(false); });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !panel.hidden) setOpen(false); });
+
+  host.appendChild(btn); host.appendChild(panel);
+  draw();
+} ////////////////////////////////////// 추가
   function completeCountdown(pulse) {
     var now = Date.now();
     timer.pause(now);
     var sec = recordPending(now);
     saveTimer(); drawTimer(); render(); refreshLogs();
     if (pulse) {
+      playDone(); //    //////////////소리 끄거나 키는것을 추가
+      var w = $("ringWrap");
       var w = $("ringWrap");
       w.classList.remove("pulse"); void w.offsetWidth;            // 같은 애니메이션을 다시 시작할 수 있게
       w.classList.add("pulse");
