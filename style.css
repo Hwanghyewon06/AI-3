@@ -216,6 +216,37 @@ button.log-row:active{border-color:var(--accent-mid)}
 
 /* '기록 :' 한 줄 메모와 비어 있는 TOP 3 자리 */
 .memo-row{display:flex; align-items:center; gap:10px; margin:0 0 6px}
+/* 소리 설정 버튼 디자인 */
+.snd-btn {
+  width: 46px;
+  height: 46px;
+  min-height: 46px;
+  padding: 0;
+  border: 1px solid rgba(100, 170, 160, 0.35);
+  border-radius: 50%;
+  background: #183331;
+  color: #B8DCD5;
+  font-size: 1.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.snd-btn:hover {
+  background: #244744;
+  border-color: #659D95;
+}
+
+.snd-btn.on {
+  background: #28534F;
+  border-color: #6DABA1;
+  color: #D5F0EA;
+}
+
+.snd-btn:active {
+  filter: brightness(1.2);
+}
 .memo-row label{flex:none; font-weight:700; color:var(--muted)}
 .memo-row input{flex:1; min-width:0; margin:0; min-height:46px; font-size:1rem}
 .slot{display:flex; align-items:center; justify-content:center; min-height:72px; margin:8px 0; border:1px dashed var(--line); border-radius:14px; color:var(--dim)}
