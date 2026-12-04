@@ -12,6 +12,8 @@
   var board = new E.Board();
   var timer = new E.Timer();
   var sessions = [];                                 // 집중 기록: {id, day, end, goal, seconds}
+  var snaps = {};                                    // 기록 줄마다 그때의 TOP 3: {세션id: [{t:제목, u:긴급도, i:중요도}, ...]}
+  var SNAP_KEY = "priority-picker-v1-snaps";
   var storageOk = true, lastRemoved = null, tickId = null, wakeLock = null, pulseTimer = null;
   var lastActive = Date.now(), swallowUntil = 0, pastShown = 150;
 
@@ -298,11 +300,32 @@ function recordPending(now) {
   var memoEl = $("memo");
   var memo = memoEl ? E.cleanTitle(memoEl.value) : "";
   var goal = t ? t.title : (memo || NO_TASK);
-  sessions = E.Sessions.add(sessions, now, String(timer.sessionId || now), goal, sec);
+  var sid = String(timer.sessionId || now);
+  if (!t && memo && !snaps[sid]) {                 // 할 일 연결 없이 메모로 기록할 때, 그 순간의 TOP 3를 함께 저장
+    var top = board.top3(now);
+    if (top.length) snaps[sid] = top.map(function (x) { return { t: x.title, u: x.urgency, i: x.importance }; });
+  }
+  sessions = E.Sessions.add(sessions, now, sid, goal, sec);
+  var keep = {};
+  sessions.forEach(function (x) { keep[x.id] = 1; });
+  Object.keys(snaps).forEach(function (k) { if (!keep[k]) delete snaps[k]; });   // 지워진 기록의 저장분 정리
+  saveJSON(SNAP_KEY, snaps);
   saveJSON(KEY + "-sessions", sessions);
   if (t) { board.addStudy(t.id, sec); save(); }
   return sec;
 }
+  /*function recordPending(now) {
+  var sec = timer.commit(now);
+  if (sec < 1) return 0;
+  var t = timer.taskId ? board.get(timer.taskId) : null;
+  var memoEl = $("memo");
+  var memo = memoEl ? E.cleanTitle(memoEl.value) : "";
+  var goal = t ? t.title : (memo || NO_TASK);
+  sessions = E.Sessions.add(sessions, now, String(timer.sessionId || now), goal, sec);
+  saveJSON(KEY + "-sessions", sessions);
+  if (t) { board.addStudy(t.id, sec); save(); }
+  return sec;
+}*/
 /* 아직 기록하지 않은 집중 시간을 기록(세션 로그)에 쌓는다. 같은 집중은 한 줄로 합쳐지고, 연결된 할 일의 누적 시간에도 더해진다 
   function recordPending(now) {
     var sec = timer.commit(now);
@@ -473,7 +496,23 @@ function recordPending(now) {
     return (d.getMonth() + 1) + "월 " + d.getDate() + "일 (" + DOW[d.getDay()] + ")" + (diff === 0 ? " · 오늘" : diff === 1 ? " · 어제" : "");
   }
   /* 기록 한 줄: 할 일을 연결해서 쓴 기록은 눌러서 오늘의 TOP 3 맨 위로 다시 불러올 수 있다 */
-  function logRow(goal, sec, ph) {
+  function logRow(goal, sec, ph, sid) {
+  var none = goal === NO_TASK || goal === NO_TASK_OLD, again = !ph && !none;
+  var row = el(again ? "button" : "div", "log-row" + (ph ? " ph" : "") + (again ? " again" : ""));
+  if (again) {
+    row.type = "button";
+    row.setAttribute("data-review", goal);
+    if (sid && snaps[sid]) row.setAttribute("data-sid", sid);      // TOP 3를 저장해 둔 기록
+    row.setAttribute("aria-label", goal + " " + fmtDur0(sec) + ", 누르면 오늘의 TOP 3 맨 위로 다시 불러와요");
+  }
+  row.appendChild(el("span", "lg-goal" + (none ? " none" : ""), none ? NO_TASK : goal));
+  var right = el("span", "lg-right");
+  right.appendChild(el("span", "lg-dur", fmtDur0(sec)));
+  if (again) right.appendChild(el("span", "lg-re", "↺"));
+  row.appendChild(right);
+  return row;
+}
+  /*function logRow(goal, sec, ph) {
     var none = goal === NO_TASK || goal === NO_TASK_OLD, again = !ph && !none;
     var row = el(again ? "button" : "div", "log-row" + (ph ? " ph" : "") + (again ? " again" : ""));
     if (again) {
@@ -487,7 +526,7 @@ function recordPending(now) {
     if (again) right.appendChild(el("span", "lg-re", "↺"));
     row.appendChild(right);
     return row;
-  }
+  }*/
   /* 기록이 없어도 빈 틀(— · 0분)이 먼저 보이게 */
   function skeleton(box) {
     var h = el("div", "log-day ph", "—");
@@ -505,7 +544,8 @@ function recordPending(now) {
         lastDay = null;
       }
       if (x.day !== lastDay) { lastDay = x.day; box.appendChild(el("div", "log-day", dayLabel(x.day, now))); }
-      box.appendChild(logRow(x.goal, x.seconds, false));
+      box.appendChild(logRow(x.goal, x.seconds, false, x.id));
+      /*box.appendChild(logRow(x.goal, x.seconds, false));*/
     });
   }
   function renderRecent() { renderLog($("recentLog"), E.Sessions.split(sessions, Date.now()).recent, false); }
@@ -514,10 +554,30 @@ function recordPending(now) {
     renderLog($("pastLog"), past.slice(0, pastShown), true);
     $("pastMore").hidden = past.length <= pastShown;
   }
+  /* 저장해 둔 TOP 3를 원래 순서대로 오늘의 맨 위로 복구(없어진 할 일은 원래 점수로 다시 만듦) */
+function restoreSnap(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  var base = Date.now(), n = 0;
+  for (var k = list.length - 1; k >= 0; k--) {     // 뒤에서부터 올려야 첫 번째가 맨 위에 온다
+    var s = list[k] || {}, f = E.cleanTitle(s.t).toLowerCase();
+    var t = board.tasks.filter(function (x) { return E.cleanTitle(x.title).toLowerCase() === f; })[0];
+    if (!t) {
+      if (!board.add(s.t, s.u, s.i).ok) continue;
+      t = board.tasks[board.tasks.length - 1];
+    }
+    board.bringToTop(t.id, base + (list.length - k));
+    n++;
+  }
+  save();
+  showTab("main"); render(); drawTimer();
+  say(n ? "그때의 TOP 3 " + n + "개를 원래 순서대로 불러왔어요." : "불러올 할 일이 없어요.", n ? "ok" : "warn");
+}
   /* 과거 기록 한 줄을 누르면: 같은 이름의 할 일이 있으면 되살리고, 없으면 새로 만들어 오늘의 TOP 3 맨 위로 올린 뒤 타이머에 연결 */
   var onReview = guarded(function (ev) {
     var n = ev.target.closest ? ev.target.closest("[data-review]") : null;
-    if (!n) return;
+    if (!n) return; 
+    var sid = n.getAttribute("data-sid"); // 추가
+    if (sid && snaps[sid]) { restoreSnap(snaps[sid]); return; } //추가
     var goal = n.getAttribute("data-review"), f = E.cleanTitle(goal).toLowerCase();
     var t = board.tasks.filter(function (x) { return E.cleanTitle(x.title).toLowerCase() === f; })[0];
     if (!t) {
@@ -570,6 +630,8 @@ function recordPending(now) {
     board = load();
     timer = E.Timer.fromJSON(loadJSON(KEY + "-timer"), Date.now());
     sessions = E.Sessions.clean(loadJSON(KEY + "-sessions"));
+    var sn = loadJSON(SNAP_KEY);// 추가
+    snaps = (sn && typeof sn === "object" && !Array.isArray(sn)) ? sn : {}; //추가
     if (localStorage.getItem(KEY + "-sessions") === null) {          // 예전 버전의 날짜별 기록이 있으면 집중 기록으로 옮김
       var old = E.Sessions.fromTaskTime(loadJSON(KEY + "-tasktime"));
       if (old.length) { sessions = old; saveJSON(KEY + "-sessions", sessions); }
