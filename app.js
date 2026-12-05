@@ -780,6 +780,34 @@ function initSoundUI() {
     for (var i = 0; i < 3; i++) box.appendChild(logRow("—", 0, true));
   }
   function renderLog(box, list, withMonth) {
+  var now = Date.now(), lastDay = null, lastMonth = null;
+  box.textContent = "";
+  if (!list.length) { skeleton(box); return; }
+  list.forEach(function (x) {
+    if (withMonth && x.day.slice(0, 7) !== lastMonth) {
+      lastMonth = x.day.slice(0, 7);
+      box.appendChild(el("div", "log-month", lastMonth.slice(0, 4) + "년 " + parseInt(lastMonth.slice(5), 10) + "월"));
+      lastDay = null;
+    }
+    if (x.day !== lastDay) {
+      lastDay = x.day;
+      var hd = el("div", "log-day");                 // 날짜 줄: 오른쪽 끝에 '그날 전체 선택' 네모
+      hd.setAttribute("data-dayhead", x.day);
+      hd.appendChild(el("span", "", dayLabel(x.day, now)));
+      hd.appendChild(el("span", "lg-chk lg-chk-day"));
+      box.appendChild(hd);
+    }
+    var r = logRow(x.goal, x.seconds, false, x.id);
+    r.setAttribute("data-lid", x.id);
+    r.setAttribute("data-day", x.day);
+    var ck = el("span", "lg-chk");                   // 기록 줄: 시간 왼쪽에 네모
+    var rt = r.querySelector(".lg-right");
+    if (rt) rt.insertBefore(ck, rt.firstChild); else r.appendChild(ck);
+    box.appendChild(r);
+  });
+  markSel();                                         // 선택 모드 중에 목록이 다시 그려져도 체크 표시를 맞춘다
+}
+  /*function renderLog(box, list, withMonth) {
     var now = Date.now(), lastDay = null, lastMonth = null;
     box.textContent = "";
     if (!list.length) { skeleton(box); return; }
@@ -793,13 +821,159 @@ function initSoundUI() {
       box.appendChild(logRow(x.goal, x.seconds, false, x.id));
       /*box.appendChild(logRow(x.goal, x.seconds, false));*/
     });
-  }
+  }*/
   function renderRecent() { renderLog($("recentLog"), E.Sessions.split(sessions, Date.now()).recent, false); }
   function renderPast() {
     var past = E.Sessions.split(sessions, Date.now()).past;
     renderLog($("pastLog"), past.slice(0, pastShown), true);
     $("pastMore").hidden = past.length <= pastShown;
   }
+  /* ───── 기록 선택 삭제: 꾹 누르면 선택 모드 → 체크 → 확인 창 → 삭제 ───── */
+var selMode = false, selSet = {}, selBar = null, selCount = null, selDelBtn = null, dlgOpen = false; ///////////////////////////추가
+
+function markSel() {                               // 화면의 줄들에 체크 표시를 맞춘다
+  Array.prototype.forEach.call(document.querySelectorAll("[data-lid]"), function (r) {
+    var on = !!selSet[r.getAttribute("data-lid")];
+    r.classList.toggle("sel", on);
+    var ck = r.querySelector(".lg-chk");
+    if (ck) ck.textContent = on ? "✓" : "";
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-dayhead]"), function (h) {   // 날짜 줄 네모: 그날 기록이 모두 선택됐을 때만 체크
+    var day = h.getAttribute("data-dayhead");
+    var rows = document.querySelectorAll('[data-lid][data-day="' + day + '"]'), all = rows.length > 0;
+    Array.prototype.forEach.call(rows, function (r) { if (!selSet[r.getAttribute("data-lid")]) all = false; });
+    var c = h.querySelector(".lg-chk");
+    if (c) c.textContent = all ? "✓" : "";
+  });
+  var n = Object.keys(selSet).length;
+  if (selCount) selCount.textContent = n + "개 선택";
+  if (selDelBtn) selDelBtn.disabled = n === 0;
+}
+function enterSel(id) {
+  selMode = true; selSet = {}; selSet[id] = 1;
+  document.body.classList.add("selmode");
+  if (selBar) selBar.hidden = false;
+  markSel();
+}
+function exitSel() {
+  selMode = false; selSet = {};
+  document.body.classList.remove("selmode");
+  if (selBar) selBar.hidden = true;
+  markSel();
+}
+function toggleSel(id) {
+  if (selSet[id]) delete selSet[id]; else selSet[id] = 1;
+  markSel();
+}
+function toggleDay(day) {                          // 날짜 줄의 네모: 그날 기록을 모두 선택/해제
+  var rows = document.querySelectorAll('[data-lid][data-day="' + day + '"]'), all = rows.length > 0;
+  Array.prototype.forEach.call(rows, function (r) { if (!selSet[r.getAttribute("data-lid")]) all = false; });
+  Array.prototype.forEach.call(rows, function (r) {
+    var id = r.getAttribute("data-lid");
+    if (all) delete selSet[id]; else selSet[id] = 1;
+  });
+  markSel();
+}
+function doDelete() {
+  var ids = selSet, n = Object.keys(ids).length;
+  if (!n) return;
+  sessions = sessions.filter(function (x) { return !ids[x.id]; });
+  Object.keys(ids).forEach(function (k) { delete snaps[k]; });
+  saveJSON(KEY + "-sessions", sessions);
+  saveJSON(SNAP_KEY, snaps);
+  exitSel(); refreshLogs();
+  say(n + "개의 기록을 삭제했어요.", "ok");
+}
+function askDelete() {                             // "삭제하시겠습니까?" 확인 창
+  var n = Object.keys(selSet).length;
+  if (!n || dlgOpen) return;
+  dlgOpen = true;
+  var bg = el("div", "dlg-bg"), card = el("div", "dlg-card");
+  card.setAttribute("role", "alertdialog"); card.setAttribute("aria-modal", "true");
+  card.appendChild(el("p", "dlg-msg", n + "개의 기록을 삭제하시겠습니까?"));
+  card.appendChild(el("p", "dlg-sub", "삭제하면 되돌릴 수 없어요."));
+  var row = el("div", "dlg-btns");
+  var no = el("button", "dlg-no", "취소"), ok = el("button", "dlg-ok", "삭제");
+  no.type = "button"; ok.type = "button";
+  function close() {
+    dlgOpen = false;
+    document.removeEventListener("keydown", onKey, true);
+    if (bg.parentNode) bg.parentNode.removeChild(bg);
+  }
+  function onKey(ev) { if (ev.key === "Escape") { ev.stopPropagation(); close(); } }
+  no.addEventListener("click", close);
+  ok.addEventListener("click", function () { close(); doDelete(); });
+  bg.addEventListener("click", function (ev) { if (ev.target === bg) close(); });
+  document.addEventListener("keydown", onKey, true);
+  row.appendChild(no); row.appendChild(ok); card.appendChild(row); bg.appendChild(card);
+  document.body.appendChild(bg);
+  try { no.focus(); } catch (e) { /* 무시 */ }
+}
+function initSelect() {
+  var st = document.createElement("style");
+  st.textContent =
+    ".log-row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}" +
+    ".lg-chk{display:none}" +
+    "body.selmode .lg-chk{display:inline-flex;flex:none;width:22px;height:22px;margin-right:10px;border-radius:6px;border:1.5px solid #5b6168;background:#1a1d21;align-items:center;justify-content:center;font-size:14px;color:#9ccbc4}" +
+    "body.selmode .log-row.sel .lg-chk{background:#2b3f3c;border-color:#6f9b95}" +
+    "body.selmode .lg-right{display:flex;align-items:center}" +
+    "body.selmode .lg-re{display:none}" +
+    "body.selmode .log-day[data-dayhead]{display:flex;justify-content:space-between;align-items:center}" +
+    "body.selmode .lg-chk-day{margin-right:0}" +
+    ".sel-bar{position:fixed;top:calc(8px + env(safe-area-inset-top, 0px));right:8px;z-index:30;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:14px;border:1px solid #2a2d33;background:#121418;color:#e6ecea;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.6)}" +
+    ".sel-bar[hidden]{display:none}" +
+    ".sel-bar button{border:1px solid #2a2d33;background:#0b0c0e;color:#e6ecea;border-radius:10px;padding:6px 12px;font-size:14px;cursor:pointer}" +
+    ".sel-bar .sel-del{border-color:#8a4a4a;color:#f0a8a8}" +
+    ".sel-bar button:disabled{opacity:.4;cursor:default}" +
+    ".dlg-bg{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.65);padding:16px}" +
+    ".dlg-card{width:min(320px,100%);padding:18px;border-radius:16px;border:1px solid #2a2d33;background:#121418;color:#e6ecea}" +
+    ".dlg-msg{margin:0 0 6px;font-weight:700;font-size:16px}" +
+    ".dlg-sub{margin:0 0 16px;font-size:13px;color:#9aa3a0}" +
+    ".dlg-btns{display:flex;gap:10px}" +
+    ".dlg-btns button{flex:1;padding:10px;border-radius:10px;border:1px solid #2a2d33;background:#0b0c0e;color:#e6ecea;font-size:15px;cursor:pointer}" +
+    ".dlg-btns .dlg-ok{border-color:#8a4a4a;color:#f0a8a8}";
+  document.head.appendChild(st);
+
+  selBar = el("div", "sel-bar"); selBar.hidden = true;
+  selCount = el("span", "", "0개 선택");
+  selDelBtn = el("button", "sel-del", "삭제"); selDelBtn.type = "button";
+  var cancel = el("button", "", "취소"); cancel.type = "button";
+  selDelBtn.addEventListener("click", askDelete);
+  cancel.addEventListener("click", exitSel);
+  selBar.appendChild(selCount); selBar.appendChild(selDelBtn); selBar.appendChild(cancel);
+  document.body.appendChild(selBar);
+
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && selMode && !dlgOpen) exitSel(); });
+
+  ["recentLog", "pastLog"].forEach(function (id) {
+    var box = $(id); if (!box) return;
+    var lpTimer = null, lpX = 0, lpY = 0, lpFired = false;
+    function cancelLP() { clearTimeout(lpTimer); lpTimer = null; }
+    box.addEventListener("pointerdown", function (ev) {
+      lpFired = false;
+      var row = ev.target.closest ? ev.target.closest("[data-lid]") : null;
+      if (!row || selMode) return;
+      lpX = ev.clientX; lpY = ev.clientY; cancelLP();
+      lpTimer = setTimeout(function () { lpFired = true; enterSel(row.getAttribute("data-lid")); }, 500);
+    });
+    box.addEventListener("pointermove", function (ev) {
+      if (lpTimer && (Math.abs(ev.clientX - lpX) > 10 || Math.abs(ev.clientY - lpY) > 10)) cancelLP();
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(function (t) { box.addEventListener(t, cancelLP); });
+    box.addEventListener("contextmenu", function (ev) {
+      if (ev.target.closest && ev.target.closest("[data-lid]")) ev.preventDefault();
+    });
+    box.addEventListener("click", function (ev) {  // 맨 먼저 받아서, 선택 중이거나 꾹 누른 직후의 클릭은 '복구'로 새지 않게 막는다
+      if (lpFired) { lpFired = false; ev.stopPropagation(); ev.preventDefault(); return; }
+      if (!selMode) return;
+      ev.stopPropagation(); ev.preventDefault();
+      var hd = ev.target.closest ? ev.target.closest("[data-dayhead]") : null;
+      if (hd) { toggleDay(hd.getAttribute("data-dayhead")); return; }
+      var row = ev.target.closest ? ev.target.closest("[data-lid]") : null;
+      if (row) toggleSel(row.getAttribute("data-lid"));
+    }, true);
+  });
+}
   /* 저장해 둔 TOP 3를 원래 순서대로 오늘의 맨 위로 복구(없어진 할 일은 원래 점수로 다시 만듦) */
 function restoreSnap(list) {
   if (!Array.isArray(list) || !list.length) return;
@@ -842,6 +1016,7 @@ function restoreSnap(list) {
   });
 
   function showTab(name) {
+    if (selMode) exitSel();/////////////////////// 추가
     var map = { main: ["viewMain", "tabMain"], recent: ["viewRecent", "tabRecent"], past: ["viewPast", "tabPast"] };
     Object.keys(map).forEach(function (k) {
       var on = k === name;
@@ -948,4 +1123,5 @@ function restoreSnap(list) {
     }
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+  initSelect(); ////// 추가
 })();
