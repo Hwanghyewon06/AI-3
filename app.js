@@ -805,7 +805,7 @@ function initSoundUI() {
     if (rt) rt.insertBefore(ck, rt.firstChild); else r.appendChild(ck);
     box.appendChild(r);
   });
-  markSel(); */                                        // 선택 모드 중에 목록이 다시 그려져도 체크 표시를 맞춘다
+  markSel();                                      // 선택 모드 중에 목록이 다시 그려져도 체크 표시를 맞춘다
 }
   /*  function renderLog(box, list, withMonth) {
     var now = Date.now(), lastDay = null, lastMonth = null;
@@ -818,9 +818,9 @@ function initSoundUI() {
         lastDay = null;
       }
       if (x.day !== lastDay) { lastDay = x.day; box.appendChild(el("div", "log-day", dayLabel(x.day, now))); }
-      box.appendChild(logRow(x.goal, x.seconds, false, x.id));
+      box.appendChild(logRow(x.goal, x.seconds, false, x.id));*/
       /*box.appendChild(logRow(x.goal, x.seconds, false));*/
-    });
+    }); 
   }
   function renderRecent() { renderLog($("recentLog"), E.Sessions.split(sessions, Date.now()).recent, false); }
   function renderPast() {
