@@ -907,8 +907,8 @@ function askDelete() {                             // "삭제하시겠습니까?
   document.addEventListener("keydown", onKey, true);
   row.appendChild(no); row.appendChild(ok); card.appendChild(row); bg.appendChild(card);
   document.body.appendChild(bg);
-  try { no.focus(); } catch (e) { /* 무시 */ }
-/*}
+  try { no.focus(); } catch (e) {  무시  }
+//}
 function initSelect() {
   var st = document.createElement("style");
   st.textContent =
@@ -1217,7 +1217,8 @@ function restoreSnap(list) {
       if (old.length) { sessions = old; saveJSON(KEY + "-sessions", sessions); }
     }
     buildWheels();
-    initSoundUI();///////////////////////////////////////////////////////////////////////////////// 추
+    initSoundUI();   ///////////////////////////////////////////////////////////////////////////////// 추가
+    initSelect();
     var memoEl = $("memo");                                         // 한 줄 메모('기록 :'): 언제든 직접 입력하고 고칠 수 있음
     if (memoEl) {
       try { memoEl.value = localStorage.getItem(KEY + "-memo") || ""; } catch (e) { /* 무시 */ }
@@ -1282,5 +1283,5 @@ function restoreSnap(list) {
     }
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
-  // initSelect(); ////// 추가
+   //initSelect(); ////// 추가
 })();
