@@ -829,7 +829,7 @@ function initSoundUI() {
     $("pastMore").hidden = past.length <= pastShown;
   }
   /* ───── 기록 선택 삭제: 꾹 누르면 선택 모드 → 체크 → 확인 창 → 삭제 ───── */
-var selMode = false, selSet = {}, selBar = null, selCount = null, selDelBtn = null, dlgOpen = false; ///////////////////////////추가
+/*var selMode = false, selSet = {}, selBar = null, selCount = null, selDelBtn = null, dlgOpen = false; ///////////////////////////추가
 
 function markSel() {                               // 화면의 줄들에 체크 표시를 맞춘다
   Array.prototype.forEach.call(document.querySelectorAll("[data-lid]"), function (r) {
@@ -908,7 +908,7 @@ function askDelete() {                             // "삭제하시겠습니까?
   row.appendChild(no); row.appendChild(ok); card.appendChild(row); bg.appendChild(card);
   document.body.appendChild(bg);
   try { no.focus(); } catch (e) { /* 무시 */ }
-}
+/*}
 function initSelect() {
   var st = document.createElement("style");
   st.textContent =
@@ -973,8 +973,167 @@ function initSelect() {
       if (row) toggleSel(row.getAttribute("data-lid"));
     }, true);
   });
+}*/
+ /* ───── 사용기록 삭제: ⋮ 메뉴 → 회색 칸 → ✓ → 아래 [삭제] → 확인 창 ───── */
+var selMode = false, selSet = {}, selBar = null, dlgOpen = false, menuItems = [];
+
+function markSel() {                               // 화면의 줄들에 체크 표시를 맞춘다
+  Array.prototype.forEach.call(document.querySelectorAll("[data-lid]"), function (r) {
+    var on = !!selSet[r.getAttribute("data-lid")];
+    r.classList.toggle("sel", on);
+    var ck = r.querySelector(".lg-chk");
+    if (ck) ck.textContent = on ? "✓" : "";
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-dayhead]"), function (h) {   // 날짜 줄 네모: 그날 기록이 모두 선택됐을 때만 체크
+    var day = h.getAttribute("data-dayhead");
+    var rows = document.querySelectorAll('[data-lid][data-day="' + day + '"]'), all = rows.length > 0;
+    Array.prototype.forEach.call(rows, function (r) { if (!selSet[r.getAttribute("data-lid")]) all = false; });
+    var c = h.querySelector(".lg-chk");
+    if (c) c.textContent = all ? "✓" : "";
+  });
 }
-  /* 저장해 둔 TOP 3를 원래 순서대로 오늘의 맨 위로 복구(없어진 할 일은 원래 점수로 다시 만듦) */
+function setMenuText() {                           // 선택 중에는 메뉴 글자가 '선택 끝내기'로 바뀜
+  menuItems.forEach(function (b) { b.textContent = selMode ? "선택 끝내기" : "사용기록 삭제"; });
+}
+function enterSel() {
+  selMode = true; selSet = {};
+  document.body.classList.add("selmode");
+  if (selBar) selBar.hidden = false;
+  setMenuText(); markSel();
+}
+function exitSel() {
+  selMode = false; selSet = {};
+  document.body.classList.remove("selmode");
+  if (selBar) selBar.hidden = true;
+  setMenuText(); markSel();
+}
+function toggleSel(id) {
+  if (selSet[id]) delete selSet[id]; else selSet[id] = 1;
+  markSel();
+}
+function toggleDay(day) {                          // 날짜 줄의 네모: 그날 기록을 모두 선택/해제
+  var rows = document.querySelectorAll('[data-lid][data-day="' + day + '"]'), all = rows.length > 0;
+  Array.prototype.forEach.call(rows, function (r) { if (!selSet[r.getAttribute("data-lid")]) all = false; });
+  Array.prototype.forEach.call(rows, function (r) {
+    var id = r.getAttribute("data-lid");
+    if (all) delete selSet[id]; else selSet[id] = 1;
+  });
+  markSel();
+}
+function doDelete() {
+  var ids = selSet, n = Object.keys(ids).length;
+  if (!n) return;
+  sessions = sessions.filter(function (x) { return !ids[x.id]; });
+  Object.keys(ids).forEach(function (k) { delete snaps[k]; });
+  saveJSON(KEY + "-sessions", sessions);
+  saveJSON(SNAP_KEY, snaps);
+  exitSel(); refreshLogs();
+  say(n + "개의 사용기록을 삭제했어요.", "ok");
+}
+function askDelete() {                             // 아래 [삭제]를 누르면: "사용기록 ○개를 삭제할까요?" 창
+  var n = Object.keys(selSet).length;
+  if (dlgOpen) return;
+  if (!n) { say("삭제할 사용기록을 선택해 주세요.", "warn"); return; }
+  dlgOpen = true;
+  var bg = el("div", "dlg-bg"), card = el("div", "dlg-card");
+  card.setAttribute("role", "alertdialog"); card.setAttribute("aria-modal", "true");
+  card.appendChild(el("p", "dlg-msg", "사용기록 " + n + "개를 삭제할까요?"));
+  card.appendChild(el("p", "dlg-sub", "삭제하면 되돌릴 수 없어요."));
+  var row = el("div", "dlg-btns");
+  var ok = el("button", "dlg-ok", "삭제"), no = el("button", "dlg-no", "취소");
+  ok.type = "button"; no.type = "button";
+  function close() {
+    dlgOpen = false;
+    document.removeEventListener("keydown", onKey, true);
+    if (bg.parentNode) bg.parentNode.removeChild(bg);
+  }
+  function onKey(ev) { if (ev.key === "Escape") { ev.stopPropagation(); close(); } }
+  ok.addEventListener("click", function () { close(); doDelete(); });
+  no.addEventListener("click", close);                // 취소: 창만 닫고 선택은 그대로 둠
+  bg.addEventListener("click", function (ev) { if (ev.target === bg) close(); });
+  document.addEventListener("keydown", onKey, true);
+  row.appendChild(ok); row.appendChild(no); card.appendChild(row); bg.appendChild(card);
+  document.body.appendChild(bg);
+  try { no.focus(); } catch (e) { /* 무시 */ }        // 실수로 Enter를 눌러도 지워지지 않게 '취소'에 먼저 포커스
+}
+function initSelect() {
+  var st = document.createElement("style");
+  st.textContent =
+    ".lg-chk{display:none}" +
+    "body.selmode{padding-bottom:96px}" +
+    "body.selmode .lg-chk{display:inline-flex;flex:none;width:22px;height:22px;margin-right:10px;border-radius:6px;border:1.5px solid #5b6168;background:#1a1d21;align-items:center;justify-content:center;font-size:14px;color:#9ccbc4}" +
+    "body.selmode .log-row.sel .lg-chk{background:#2b3f3c;border-color:#6f9b95}" +
+    "body.selmode .lg-right{display:flex;align-items:center}" +
+    "body.selmode .lg-re{display:none}" +
+    "body.selmode .log-day[data-dayhead]{display:flex;justify-content:space-between;align-items:center}" +
+    "body.selmode .lg-chk-day{margin-right:0}" +
+    ".log-tools{position:relative;display:flex;justify-content:flex-end;margin:4px 0 8px}" +
+    ".kebab{width:40px;height:40px;border-radius:12px;border:1px solid #2a2d33;background:#121418;color:#cfd8d6;font-size:22px;line-height:1;cursor:pointer}" +
+    ".kebab-menu{position:absolute;right:0;top:46px;z-index:25;min-width:160px;padding:6px;border-radius:12px;border:1px solid #2a2d33;background:#121418;box-shadow:0 8px 24px rgba(0,0,0,.6)}" +
+    ".kebab-menu[hidden]{display:none}" +
+    ".kebab-menu button{display:block;width:100%;text-align:left;padding:10px 12px;border:none;border-radius:8px;background:none;color:#e6ecea;font-size:15px;cursor:pointer}" +
+    ".sel-bar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:center;padding:14px 16px calc(14px + env(safe-area-inset-bottom, 0px));background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.9) 45%)}" +
+    ".sel-bar[hidden]{display:none}" +
+    ".sel-bar .sel-del{min-width:180px;padding:12px 24px;border-radius:14px;border:1px solid #8a4a4a;background:#2a1717;color:#f0a8a8;font-size:16px;font-weight:700;cursor:pointer}" +
+    ".dlg-bg{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.65);padding:16px}" +
+    ".dlg-card{width:min(320px,100%);padding:18px;border-radius:16px;border:1px solid #2a2d33;background:#121418;color:#e6ecea}" +
+    ".dlg-msg{margin:0 0 6px;font-weight:700;font-size:16px}" +
+    ".dlg-sub{margin:0 0 16px;font-size:13px;color:#9aa3a0}" +
+    ".dlg-btns{display:flex;gap:10px}" +
+    ".dlg-btns button{flex:1;padding:10px;border-radius:10px;border:1px solid #2a2d33;background:#0b0c0e;color:#e6ecea;font-size:15px;cursor:pointer}" +
+    ".dlg-btns .dlg-ok{border-color:#8a4a4a;color:#f0a8a8}";
+  document.head.appendChild(st);
+
+  /* 화면 맨 아래의 [삭제] 바: 선택 모드일 때만 보이고, 처음에는 [삭제] 버튼 하나만 있다 */
+  selBar = el("div", "sel-bar"); selBar.hidden = true;
+  var del = el("button", "sel-del", "삭제"); del.type = "button";
+  del.addEventListener("click", askDelete);
+  selBar.appendChild(del);
+  document.body.appendChild(selBar);
+
+  /* 최근 기록 · 지난 기록 화면 오른쪽 위의 ⋮ 버튼과 작은 메뉴 */
+  var menus = [];
+  function closeMenus() {
+    menus.forEach(function (m) { m.menu.hidden = true; m.kb.setAttribute("aria-expanded", "false"); });
+  }
+  ["viewRecent", "viewPast"].forEach(function (vid) {
+    var view = $(vid); if (!view) return;
+    var tools = el("div", "log-tools");
+    var kb = el("button", "kebab", "⋮"); kb.type = "button";
+    kb.setAttribute("aria-label", "더보기"); kb.setAttribute("aria-haspopup", "true"); kb.setAttribute("aria-expanded", "false");
+    var menu = el("div", "kebab-menu"); menu.hidden = true;
+    var item = el("button", "", "사용기록 삭제"); item.type = "button";
+    menuItems.push(item); menus.push({ menu: menu, kb: kb });
+    menu.appendChild(item); tools.appendChild(kb); tools.appendChild(menu);
+    view.insertBefore(tools, view.firstChild);
+    kb.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      var open = menu.hidden;
+      closeMenus();
+      menu.hidden = !open; kb.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    item.addEventListener("click", function () { closeMenus(); if (selMode) exitSel(); else enterSel(); });
+  });
+  document.addEventListener("click", closeMenus);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || dlgOpen) return;
+    closeMenus(); if (selMode) exitSel();
+  });
+
+  /* 선택 모드에서 줄을 누르면 ✓만 켜고 끈다(TOP 3 복구는 실행되지 않음). 날짜 줄을 누르면 그날 전체 */
+  ["recentLog", "pastLog"].forEach(function (id) {
+    var box = $(id); if (!box) return;
+    box.addEventListener("click", function (ev) {   // 복구 동작보다 먼저 받아서 막는다
+      if (!selMode) return;
+      ev.stopPropagation(); ev.preventDefault();
+      var hd = ev.target.closest ? ev.target.closest("[data-dayhead]") : null;
+      if (hd) { toggleDay(hd.getAttribute("data-dayhead")); return; }
+      var row = ev.target.closest ? ev.target.closest("[data-lid]") : null;
+      if (row) toggleSel(row.getAttribute("data-lid"));
+    }, true);
+  });
+}
+ /* 저장해 둔 TOP 3를 원래 순서대로 오늘의 맨 위로 복구(없어진 할 일은 원래 점수로 다시 만듦) */
 function restoreSnap(list) {
   if (!Array.isArray(list) || !list.length) return;
   var base = Date.now(), n = 0;
