@@ -1282,5 +1282,5 @@ function restoreSnap(list) {
     }
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
-  initSelect(); ////// 추가
+  // initSelect(); ////// 추가
 })();
